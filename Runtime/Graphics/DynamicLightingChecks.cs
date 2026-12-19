@@ -7,6 +7,7 @@ static class DynamicLightingChecks
         var map = MapData.CreateEmpty(16, 16);
         map.Objects.Add(new() { Id = "fire-a", Asset = "objects/props/camp/ognisko.png", X = -1 });
         map.Objects.Add(new() { Id = "fire-b", Asset = "objects/torch.png", X = 1 });
+        map.Objects.Add(new() { Id = "fire-emitter", Asset = WorldEffectCatalog.FireId, X = 2, Height = 1.8f });
         map.Lights.Add(new() { Id = "steady", Intensity = 1.3f });
         string authored = map.Serialize();
         var settings = new GraphicsSettings();
@@ -17,6 +18,10 @@ static class DynamicLightingChecks
         Check(Math.Abs(first - second) > .001f, "fire illumination changes with animation time");
         Check(first == Intensity(frame), "the same frame produces the same illumination for every render pass");
         Check(Math.Abs(first - Intensity(frame, "fire-b")) > .001f, "different fires have independent stable phases");
+        var emitterLight = WorldLighting.Nearby(map, Vector3.Zero, frame).Single(light => light.Id == "fire-emitter");
+        Check(Math.Abs(emitterLight.Height - .81f) < .001f && emitterLight.R > emitterLight.G &&
+            Math.Abs(emitterLight.Intensity - Intensity(frame with { Time = 1.2f }, "fire-emitter")) > .001f,
+            "a placed flame emits warm, flickering light from within the flame");
         Check(Intensity(frame, "steady") == 1.3f, "ordinary point lights retain their authored brightness");
         Check(Intensity(frame with { Outdoors = false, Hour = 0 }) == first, "fire flicker works indoors and at night");
         Check(Intensity(null) == .85f, "the editor retains steady light without a visual-effects frame");
@@ -33,7 +38,7 @@ static class DynamicLightingChecks
         map.Environment.Lighting = false;
         Check(WorldLighting.Nearby(map, Vector3.Zero, frame).Length == 0, "the map lighting switch is respected");
         map.Type = MapType.Cave;
-        Check(WorldLighting.Nearby(map, Vector3.Zero, frame).Length == 3, "interior lights remain available with permanently dark ambient light");
+        Check(WorldLighting.Nearby(map, Vector3.Zero, frame).Length == 4, "interior lights remain available with permanently dark ambient light");
         Console.WriteLine("Dynamic lighting checks passed: animated fire, stable independent phases, steady authored points, controls, interior/night behavior and map isolation.");
     }
     static void Check(bool condition, string message)

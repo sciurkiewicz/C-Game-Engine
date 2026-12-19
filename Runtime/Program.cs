@@ -85,7 +85,7 @@ if (args.Contains("--billboard-test"))
     return;
 }
 
-SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.Msaa4xHint);
+SetConfigFlags(args.Contains("--character-gpu-test") ? ConfigFlags.HiddenWindow : ConfigFlags.ResizableWindow | ConfigFlags.Msaa4xHint);
 InitWindow(1280, 800, "Wildwood");
 if (!IsWindowReady())
 {
@@ -98,6 +98,16 @@ SetTargetFPS(60);
 try
 {
     using var assets = new WorldAssets();
+    if (args.Contains("--character-gpu-test"))
+    {
+        new WorldRenderer(assets).RunCharacterGpuChecks();
+        return;
+    }
+    if (args.Contains("--grass-gpu-test"))
+    {
+        GroundGrassGpuChecks.Run(assets);
+        return;
+    }
     if(args.Contains("--water-flow-gpu-test"))
     {
         WaterFlowGpuChecks.Run(assets);

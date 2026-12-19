@@ -16,7 +16,8 @@ sealed partial class WorldRenderer
             if (item.GetType() == typeof(SceneObject) && WorldEffectCatalog.IsEffect(item.Asset)) continue;
             var position=map.GroundPosition(item);
             if(Vector3.DistanceSquared(position,camera.Target)>MathF.Pow(180+item.Height,2) || Vector3.Dot(position-camera.Position,forward)<-item.Height)continue;
-            DrawSpriteGeometry(camera,item.Asset,position,item.Height,Color.Black,255,frame.Wind>0&&WorldVisualFrame.Vegetation(item),true);
+            DrawSpriteGeometry(camera,item.Asset,position,item.Height,Color.Black,255,frame.Wind>0&&WorldVisualFrame.Vegetation(item),true,
+                motion: frame.Characters?.For(item) ?? default);
         }
         EndShaderMode();
         WorldLighting.Apply(assets.WallShader,map,frame.Hour,camera.Target,frame);

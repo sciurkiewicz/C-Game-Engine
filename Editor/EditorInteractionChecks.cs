@@ -95,8 +95,27 @@ sealed partial class EditorApp
         Click(GetScreenWidth() - Right + 125, 260);
         Verify(dialogueNpcId == Selection!.Id, "NPC tab opens the placed actor's dialogue");
         Press(KeyboardKey.Escape); Verify(tool == EditTool.NPC && dialogueNpcId == null, "closing dialogue keeps the NPC tab");
-        Click(780, 620);
+        Click(855, 565);
         Verify(document.Map.Npcs.Count == 2 && tool == EditTool.NPC, "next map click places another NPC");
+        var firstNpc = document.Map.Npcs[0];
+        var secondNpc = document.Map.Npcs[1];
+        Click(80, NpcListTop + 15);
+        Verify(tool == EditTool.NPC && selectCursor && selectedId == firstNpc.Id &&
+            Vector3.Distance(focus, document.Map.GroundPosition(firstNpc)) < .01f, "NPC list selects an actor and centers the camera");
+        var secondNpcScreen = GetWorldToScreenEx(renderer.GetSpriteQuad(camera.View, secondNpc.Asset,
+            document.Map.GroundPosition(secondNpc), secondNpc.Height).Center,
+            camera.View, (int)viewport.Width, (int)viewport.Height) + new Vector2(viewport.X, viewport.Y);
+        Click((int)secondNpcScreen.X, (int)secondNpcScreen.Y);
+        Verify(tool == EditTool.NPC && selectedId == secondNpc.Id && document.Map.Npcs.Count == 2, "selection cursor picks another NPC without placing one");
+        Click(1230, 437);
+        Verify(textEdit != null, "NPC properties can be edited in the NPC tab");
+        Press(KeyboardKey.Escape);
+        Click(CursorToolbarX + 155, 23);
+        Click(730, 640);
+        Verify(!selectCursor && tool == EditTool.NPC && document.Map.Npcs.Count == 3, "Place NPC resumes placement in the same tab");
+        ClickHeader("Undo");
+        Click(CursorToolbarX + 50, 23);
+        Verify(selectCursor && tool == EditTool.NPC, "Select / Move switches the cursor without leaving the NPC tab");
         ClickHeader("Undo"); Verify(document.Map.Npcs.Count == 1 && tool == EditTool.NPC, "undo repeated NPC placement keeps the tab");
         ClickHeader("Select");
         var npc = document.Map.Npcs.Single();

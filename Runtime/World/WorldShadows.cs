@@ -69,7 +69,7 @@ sealed partial class WorldRenderer
         try
         {
             foreach (var item in map.SceneEntities) Shadow(item.Asset, map.GroundPosition(item), item.Height);
-            Shadow(map.Player.Asset ?? "", player, map.Player.Height);
+            Shadow(map.Player.Sprite, player, map.Player.Height);
         }
         finally
         {

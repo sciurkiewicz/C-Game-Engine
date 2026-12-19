@@ -85,6 +85,7 @@ sealed partial class WorldRenderer
             foreach (var projection in Enum.GetValues<ViewProjection>())
             {
                 var fadeMap = MapData.CreateEmpty(16, 16); fadeMap.Environment.Lighting = false; fadeMap.Environment.Shadows = false;
+                fadeMap.Player.Asset = ""; // Fixed blue reference for the fade samples below.
                 fadeMap.Player.X = fadeMap.Player.Z = -.5f;
                 fadeMap.WallCells.Add(new() { X = 8, Z = projection == ViewProjection.Isometric ? 8 : 7, Height = 4 });
                 var player = fadeMap.GroundPosition(-.5f, -.5f);

@@ -9,7 +9,8 @@ static class PlaceableEffectsGpuChecks
         const int size = 512;
         const string groundId = "terrain/checks/placeable-effects.png";
         const string blockerId = "objects/checks/placeable-effects-blocker.png";
-        string[] effectIds = ["smoke", "steam", "heat_haze", "embers", "fireflies"];
+        string[] particleIds = ["smoke", "steam", "embers", "fireflies", "bubbles", "falling_leaves", "magic_motes", "fire"];
+        string[] effectIds = [.. particleIds, "heat_haze"];
         foreach (string name in effectIds)
         {
             string id = "objects/effects/" + name + ".png";
@@ -36,6 +37,7 @@ static class PlaceableEffectsGpuChecks
         var renderer = new WorldRenderer(assets);
         var map = MapData.CreateEmpty(32, 32);
         Array.Fill(map.Tiles, groundId);
+        map.Environment.Lighting = false; // Measure the flame pixels independently of the light it casts.
         map.Environment.Shadows = false;
         map.Environment.FadeOccluders = false;
         var view = new Camera3D
@@ -83,7 +85,7 @@ static class PlaceableEffectsGpuChecks
             var baseline = Capture(1);
             var noEffects = Capture(1, off with { Enabled = true });
             Check(Changed(baseline, noEffects, 1) == 0, "a map without effect objects preserves its original image");
-            foreach (string name in new[] { "smoke", "steam", "embers", "fireflies" })
+            foreach (string name in particleIds)
             {
                 string id = "objects/effects/" + name + ".png";
                 map.Objects.Clear();
@@ -130,7 +132,7 @@ static class PlaceableEffectsGpuChecks
             Check(Changed(blockerOnly, obscuredHeat, 2) < 10,
                 "opaque foreground geometry blocks a heat emitter behind it");
             Preview(obscuredHeat, "occluded-heat");
-            Console.WriteLine("Placeable effects GPU checks passed: palette registration, JSON/collision, smoke/steam/embers/fireflies animation, deterministic frames, transparent depth writes and local/occluded heat refraction.");
+            Console.WriteLine("Placeable effects GPU checks passed: palette registration, JSON/collision, particle animation, deterministic frames, transparent depth writes and local/occluded heat refraction.");
         }
         finally
         {

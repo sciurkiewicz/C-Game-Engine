@@ -21,6 +21,7 @@ sealed partial class PlaySession
     public void Restart()
     {
         Dialogue.Close(); CloseInventory();
+        triggerSounds.Clear();
         Map = initialMap.Restore(); Player = Map.GroundPosition(Map.Player.X, Map.Player.Z);
         InitializeCombat(); ResetWorldState(); Camera.ApplySettings(Map.Runtime); Camera.Snap(Player);
     }
@@ -49,7 +50,11 @@ sealed partial class PlaySession
             {
                 target.Health = Math.Max(0, target.Health - Character.Damage); target.HitFlash = .18f;
                 target.Mode = MonsterMode.Chasing;
-                if (target.Health == 0) { Map.Monsters.Remove(target.Actor); monsters.Remove(target.Actor.Id); }
+                if (target.Health == 0)
+                {
+                    if (target.Actor.DefeatFlag is { } flag) SetFlag(flag, System.Text.Json.JsonSerializer.SerializeToElement(true));
+                    Map.Monsters.Remove(target.Actor); monsters.Remove(target.Actor.Id);
+                }
             }
         }
         foreach (var state in monsters.Values)
@@ -109,12 +114,12 @@ sealed partial class PlaySession
         float length = delta.Length(); if (length < .001f) return;
         var proposed = position + delta / length * Math.Min(length, actor.MoveSpeed * dt);
         var next = Map.GroundPosition(proposed.X, proposed.Z);
-        if (MonsterNavigation.CanTraverse(Map, actor, position, next) &&
+        if (ActorNavigation.CanTraverse(Map, actor, position, next) &&
             HorizontalDistance(next, Player) >= WorldRenderer.CollisionRadius(actor) + .25f)
         { actor.X = next.X; actor.Z = next.Z; return; }
         if (state.RouteCooldown > 0) return;
         state.RouteTarget = target; state.RouteCooldown = .6f;
-        state.Route = MonsterNavigation.FindRoute(Map, actor, position, target);
+        state.Route = ActorNavigation.FindRoute(Map, actor, position, target);
     }
     static float HorizontalDistance(Vector3 a, Vector3 b) => Vector2.Distance(new(a.X, a.Z), new(b.X, b.Z));
 }

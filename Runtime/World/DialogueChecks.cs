@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 
 static class DialogueChecks
 {
@@ -61,8 +62,128 @@ static class DialogueChecks
         Check(MapData.Parse(legacy.ToJsonString()).Npcs.Count == 0, "existing maps without NPC fields still load");
         CheckRedirects();
         CheckNpcSequences();
-        Console.WriteLine("Dialogue checks passed: NPC sequences, player choices, redirects/loops, shared destinations, deletion, undo/redo, save/load, endings, validation and playtest isolation.");
+        CheckDialogueStarts();
+        CheckDialogueFlags();
+        Console.WriteLine("Dialogue checks passed: player and NPC starts, NPC sequences, choices, redirects/loops, shared destinations, deletion, undo/redo, save/load, endings and validation.");
     }
+
+    static void CheckDialogueFlags()
+    {
+        var map = MapData.CreateEmpty(20, 12);
+        map.Flags["isBossDead"] = JsonSerializer.SerializeToElement(false);
+        map.Flags["stage"] = JsonSerializer.SerializeToElement("before");
+        map.Flags["score"] = JsonSerializer.SerializeToElement(10m);
+        var npc = new NpcData { X = 1, Solid = false };
+        var boss = new MonsterData { X = -1.2f, MaxHealth = 1, DefeatFlag = "isBossDead" };
+        map.Npcs.Add(npc);
+        map.Monsters.Add(boss);
+        var introduction = DialogueTree.CreateDefault();
+        var victory = DialogueTree.CreateDefault();
+        var epilogue = DialogueTree.CreateDefault();
+        var scoreDialogue = DialogueTree.CreateDefault();
+        introduction.Once = victory.Once = true;
+        victory.Condition = new() { Flag = "isBossDead", Value = JsonSerializer.SerializeToElement(true) };
+        epilogue.Condition = new() { Flag = "stage", Value = JsonSerializer.SerializeToElement("after") };
+        scoreDialogue.Condition = new() { Flag = "score", Value = JsonSerializer.SerializeToElement(10.5m) };
+        npc.AlternateDialogues.AddRange([introduction, victory, epilogue, scoreDialogue]);
+        map.Triggers.Add(new()
+        {
+            X = 4, Z = 0, Action = TriggerAction.SetFlag,
+            FlagChange = new() { Flag = "stage", Value = JsonSerializer.SerializeToElement("after") }
+        });
+        var play = new PlaySession(MapData.Parse(map.Serialize()));
+        string FirstLine(DialogueTree tree) => tree.Node(tree.StartId).Next.Single();
+        void Expect(DialogueTree tree, string description)
+        {
+            Check(play.Interact() && play.Dialogue.Current?.Id == FirstLine(tree), description);
+            Check(play.Dialogue.Choices.Count == 2, "reply routing uses the selected dialogue tree");
+            play.Dialogue.Close();
+        }
+
+        Expect(introduction, "the first unconditional one-time dialogue opens");
+        Expect(npc.Dialogue, "after dismissing the introduction, a false condition falls back to the main dialogue");
+        Expect(npc.Dialogue, "the ordinary dialogue is repeatable");
+        Check(!play.SetFlag("isBossDead", JsonSerializer.SerializeToElement("true")), "flags retain their declared type");
+        play.UpdateCombat(.1f, attack: true);
+        Check(play.Map.Monsters.Count == 0 && play.Flags["isBossDead"].GetBoolean(), "defeating the linked monster sets a Boolean flag");
+        Expect(victory, "the boss flag selects the conditional one-time greeting");
+        Expect(npc.Dialogue, "the conditional one-time greeting is consumed when shown");
+        Check(play.SetFlag("score", JsonSerializer.SerializeToElement(10.50m)), "the game can set a numeric flag");
+        Expect(scoreDialogue, "numeric flags match by value");
+        play.TryMovePlayer(new(4, 0, 0));
+        play.AdvanceWorld(.1f);
+        play.TryMovePlayer(Vector3.Zero);
+        Expect(epilogue, "the SetFlag trigger enables a dialogue with a text condition");
+        Expect(epilogue, "a repeatable conditional dialogue remains eligible and takes priority");
+        Check(!map.Flags["isBossDead"].GetBoolean(), "playing leaves the map's authored defaults separate from live values");
+
+        string path = Path.GetTempFileName();
+        try
+        {
+            play.SaveProgress(path);
+            var resumed = new PlaySession(map);
+            resumed.LoadProgress(path);
+            play = resumed;
+            Check(play.Flags["isBossDead"].GetBoolean(), "load restores the Boolean flag");
+            Expect(epilogue, "save and load preserve typed flags and previously shown dialogues");
+            Check(play.SetFlag("stage", JsonSerializer.SerializeToElement("before")), "the flag can change again");
+            Expect(scoreDialogue, "a changing flag can disable a conditional conversation");
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void CheckDialogueStarts()
+    {
+        var map = MapData.CreateEmpty(20, 12);
+        var manual = new NpcData { X = 1, Solid = false };
+        var farther = new NpcData { X = 4.5f, Solid = false, StartsDialogueOnApproach = true };
+        var nearer = new NpcData { X = 4, Solid = false, StartsDialogueOnApproach = true };
+        map.Npcs.AddRange([manual, farther, nearer]);
+        var loaded = MapData.Parse(map.Serialize());
+        Check(!loaded.Npcs[0].StartsDialogueOnApproach && loaded.Npcs[1].StartsDialogueOnApproach,
+            "NPC start settings persist and missing settings default to the player");
+
+        var play = new PlaySession(loaded, character: new() { InteractionRange = 2 });
+        play.AdvanceWorld(.1f);
+        Check(!play.Dialogue.Active, "manual NPC waits for the player while automatic NPCs are out of range");
+        Check(play.Interact() && play.Dialogue.Speaker?.Id == manual.Id, "player can start a manual NPC dialogue");
+        play.Dialogue.Close();
+
+        play.TryMovePlayer(new(2, 0, 0));
+        play.ToggleInventory();
+        play.AdvanceWorld(.1f);
+        Check(!play.Dialogue.Active, "open inventory pauses automatic greetings");
+        play.CloseInventory();
+        play.AdvanceWorld(.1f);
+        Check(play.Dialogue.Speaker?.Id == nearer.Id, "NPC greets at the configured interaction range even with a closer manual NPC");
+        play.Dialogue.Close();
+        play.TryMovePlayer(new(3.25f, 0, 0));
+        play.AdvanceWorld(.1f);
+        Check(play.Dialogue.Speaker?.Id == farther.Id, "entering a second NPC's range can start a new greeting");
+        play.Dialogue.Close();
+
+        play.TryMovePlayer(Vector3.Zero);
+        play.AdvanceWorld(.1f);
+        play.TryMovePlayer(new(3.25f, 0, 0));
+        play.AdvanceWorld(.1f);
+        Check(play.Dialogue.Speaker?.Id == nearer.Id, "the nearest NPC greets when entering overlapping ranges together");
+        play.Dialogue.Close();
+        play.AdvanceWorld(.1f);
+        Check(!play.Dialogue.Active, "closing a greeting leaves the player free to move within overlapping ranges");
+        Check(play.Interact() && play.Dialogue.Speaker?.Id == nearer.Id, "the player can talk to an automatic NPC again");
+        play.Dialogue.Close();
+
+        string path = Path.GetTempFileName();
+        try
+        {
+            play.SaveProgress(path);
+            play.LoadProgress(path);
+            play.AdvanceWorld(.1f);
+            Check(!play.Dialogue.Active, "loading progress inside a greeting range does not replay the greeting");
+        }
+        finally { File.Delete(path); }
+    }
+
     static void CheckNpcSequences()
     {
         var map = MapData.CreateEmpty(); var npc = new NpcData { X = 1 }; map.Npcs.Add(npc);

@@ -1,0 +1,23 @@
+{
+  "Width": 450,
+  "Height": 1073,
+  "Bones": [
+    { "Name": "Torso",      "Parent": null,       "Rect": [ 860,  20, 284, 386], "Pivot": [140, 294], "Offset": [  0,    0], "Scale": 1.00 },
+    { "Name": "Neck",       "Parent": "Torso",    "Rect": [ 122, 170, 116, 141], "Pivot": [ 58, 107], "Offset": [  2, -266], "Scale": 1.15 },
+    { "Name": "Head",       "Parent": "Neck",     "Rect": [ 322,  14, 372, 342], "Pivot": [182, 273], "Offset": [  0,  -77], "Scale": 1.15 },
+
+    { "Name": "NearArm",    "Parent": "Torso",    "Rect": [  60, 422, 184, 242], "Pivot": [103,  72], "Offset": [-89, -164], "Scale": 0.86 },
+    { "Name": "NearForearm","Parent": "NearArm",  "Rect": [ 590, 410, 129, 270], "Pivot": [ 68,  53], "Offset": [-18,  101], "Scale": 0.77 },
+    { "Name": "NearHand",   "Parent": "NearForearm", "Rect": [1028, 477, 153, 189], "Pivot": [66, 49], "Offset": [ -3,  128], "Scale": 0.76 },
+    { "Name": "FarArm",     "Parent": "Torso",    "Rect": [ 335, 422, 183, 241], "Pivot": [ 81,  72], "Offset": [ 76, -167], "Scale": 0.86 },
+    { "Name": "FarForearm", "Parent": "FarArm",   "Rect": [ 795, 413, 127, 267], "Pivot": [ 60,  53], "Offset": [ 17,  101], "Scale": 0.77 },
+    { "Name": "FarHand",    "Parent": "FarForearm", "Rect": [1263, 478, 150, 187], "Pivot": [71, 48], "Offset": [  4,  128], "Scale": 0.76 },
+
+    { "Name": "NearThigh",  "Parent": "Torso",    "Rect": [  58, 708, 176, 300], "Pivot": [ 89,  66], "Offset": [-55,    2], "Scale": 0.85 },
+    { "Name": "NearShin",   "Parent": "NearThigh","Rect": [ 570, 711, 143, 300], "Pivot": [ 72,  60], "Offset": [ -4,  149], "Scale": 0.86 },
+    { "Name": "NearFoot",   "Parent": "NearShin", "Rect": [1006, 779, 231, 221], "Pivot": [ 74,  61], "Offset": [ -5,  160], "Scale": 0.77 },
+    { "Name": "FarThigh",   "Parent": "Torso",    "Rect": [ 303, 709, 175, 297], "Pivot": [ 88,  65], "Offset": [ 53,   -2], "Scale": 0.85 },
+    { "Name": "FarShin",    "Parent": "FarThigh", "Rect": [ 785, 711, 142, 298], "Pivot": [ 71,  60], "Offset": [ -4,  149], "Scale": 0.86 },
+    { "Name": "FarFoot",    "Parent": "FarShin",  "Rect": [1272, 778, 233, 222], "Pivot": [ 72,  62], "Offset": [  1,  160], "Scale": 0.77 }
+  ]
+}

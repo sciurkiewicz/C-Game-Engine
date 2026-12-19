@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 static class WorldFeatureChecks
@@ -64,8 +65,11 @@ static class WorldFeatureChecks
         string secondPath = Path.Combine(ProjectPaths.Root, "Runtime", "Maps", secondName);
         try
         {
+            TriggerSequences(tree);
+            NpcRoutineProgressChecks(progressPath);
             string prefabPath = prefab.Save(directory); Check(ScenePrefab.Load(prefabPath).Entities.Count() == 3, "prefab library round trip"); File.Delete(prefabPath);
             var source = MapData.CreateEmpty(16, 16);
+            source.Flags["bossDefeated"] = JsonSerializer.SerializeToElement(false);
             var container = new ChestData { Z = 1 }; container.Contents.Add("sword"); source.Chests.Add(container);
             source.Objects.Add(new() { Asset = tree, X = 5, IsDoor = true });
             source.Monsters.Add(new() { X = .8f }); source.Monsters.Add(new() { X = 1.4f });
@@ -91,14 +95,21 @@ static class WorldFeatureChecks
             ExpectInvalid(() => play.LoadProgress(progressPath), "invalid progress health");
             Check(play.Map.Serialize() == state && play.PlayerHealth == health, "failed progress load is transactional");
             play.Restart(); Check(play.Map.Monsters.Count == 2 && play.Inventory.Items.Count == 0 && !play.Map.Chests[0].Opened, "restart restores the original map after loading progress");
-            var destination = MapData.CreateEmpty(8, 8); destination.Objects.Add(new() { Asset = tree, X = -3, IsDoor = true }); destination.Save(secondPath);
+            var destination = MapData.CreateEmpty(8, 8); destination.Objects.Add(new() { Asset = tree, X = -3, IsDoor = true });
+            destination.Flags["bossDefeated"] = JsonSerializer.SerializeToElement(false);
+            destination.Flags["chapter"] = JsonSerializer.SerializeToElement(2);
+            destination.Save(secondPath);
+            Check(play.SetFlag("bossDefeated", JsonSerializer.SerializeToElement(true)), "a game event can set a shared flag");
             play.Inventory.Add("dagger");
             Check(play.ChangeMap(secondName, 1, 2) && play.Player == new Vector3(1, 0, 2) && play.Inventory.Items.Count == 1, "map transition carries inventory and uses the entrance");
+            Check(play.Flags["bossDefeated"].GetBoolean() && play.Flags["chapter"].GetInt32() == 2,
+                "map transitions keep shared values and register new flags");
             play.Map.Objects[0].DoorOpen = true;
             Check(play.ChangeMap(Path.GetFileName(ProjectPaths.MapFile), 0, 0), "return to previously visited map");
             Check(play.ChangeMap(secondName, 1, 2) && play.Map.Objects[0].DoorOpen, "visited maps retain world state");
             play.SaveProgress(progressPath); play.LoadProgress(progressPath);
             Check(play.Map.Objects[0].DoorOpen && play.Inventory.Items.Count == 1 && !play.ChangeMap("../outside.json", 0, 0), "multi-map progress and relative path validation");
+            Check(play.Flags["bossDefeated"].GetBoolean() && play.Flags["chapter"].GetInt32() == 2, "multi-map saves preserve shared flags");
         }
         finally { if (File.Exists(secondPath)) File.Delete(secondPath); if (File.Exists(progressPath)) File.Delete(progressPath); }
         var revisions = MapData.CreateEmpty(64, 64); revisions.SetVertexHeight(16, 16, 1);
@@ -116,6 +127,111 @@ static class WorldFeatureChecks
             Check(System.Text.Encoding.ASCII.GetString(wav, 0, 4) == "RIFF" && BitConverter.ToInt32(wav, 24) == 22050 && wav.Length > 1000, "generated audio is valid PCM WAV");
         }
         Console.WriteLine("World feature checks passed: environment, shapes/sweeps, triggers, multi-map progress, prefab IDs/undo, chunk invalidation and spatial audio.");
+    }
+
+    static void TriggerSequences(string asset)
+    {
+        var map = MapData.CreateEmpty(16, 16);
+        map.Environment.Audio = true;
+        var gate = new SceneObject { Asset = asset, X = 5, IsDoor = true };
+        var npc = new NpcData { X = 3, Z = 3 };
+        map.Objects.Add(gate);
+        map.Npcs.Add(npc);
+        var ready = JsonSerializer.SerializeToElement(false);
+        var yes = JsonSerializer.SerializeToElement(true);
+        var level = JsonSerializer.SerializeToElement(2);
+        map.Flags["ready"] = ready;
+        map.Flags["level"] = level;
+        map.Flags["gateOpen"] = ready;
+        var special = DialogueTree.CreateDefault();
+        special.Condition = new() { Flag = "gateOpen", Value = yes };
+        npc.AlternateDialogues.Add(special);
+        var sequence = new TriggerData
+        {
+            Conditions = [new() { Flag = "ready", Value = yes }, new() { Flag = "level", Value = level }],
+            Action = TriggerAction.SetFlag,
+            FlagChange = new() { Flag = "gateOpen", Value = yes },
+            AdditionalActions =
+            [
+                new() { Action = TriggerAction.ToggleDoor, TargetId = gate.Id },
+                new() { Action = TriggerAction.PlaySound, SoundClip = "water" },
+                new() { Action = TriggerAction.Dialogue, TargetId = npc.Id }
+            ]
+        };
+        map.Triggers.Add(sequence);
+        var play = new PlaySession(MapData.Parse(map.Serialize()));
+        play.AdvanceWorld(.1f);
+        play.SetFlag("ready", yes);
+        play.AdvanceWorld(.1f);
+        Check(play.FiredTriggers.Count == 0 && !play.Map.Objects[0].DoorOpen, "conditions are evaluated on entry");
+        play.TryMovePlayer(new(0, 0, -4)); play.AdvanceWorld(.1f);
+        play.SetFlag("level", JsonSerializer.SerializeToElement(1));
+        play.TryMovePlayer(Vector3.Zero); play.AdvanceWorld(.1f);
+        Check(!play.Flags["gateOpen"].GetBoolean() && !play.Dialogue.Active, "all conditions must pass");
+        play.TryMovePlayer(new(0, 0, -4)); play.AdvanceWorld(.1f);
+        play.SetFlag("level", level);
+        play.TryMovePlayer(Vector3.Zero); play.AdvanceWorld(.1f);
+        Check(play.Map.Objects[0].DoorOpen && play.Flags["gateOpen"].GetBoolean() && play.Dialogue.Active &&
+            play.Dialogue.Current?.Id == special.Node(special.StartId).Next.Single() && play.TryTakeTriggerSound(out var clip) && clip == "water" &&
+            !play.TryTakeTriggerSound(out _) && play.FiredTriggers.SetEquals([sequence.Id]), "trigger actions execute in order and see prior flag changes");
+        play.Dialogue.Close();
+        play.TryMovePlayer(new(0, 0, -4)); play.AdvanceWorld(.1f);
+        play.TryMovePlayer(Vector3.Zero); play.AdvanceWorld(.1f);
+        Check(play.Map.Objects[0].DoorOpen && !play.Dialogue.Active, "a once-only sequence stays done on re-entry");
+
+        sequence.Conditions = null;
+        sequence.AdditionalActions!.Insert(2, new() { Action = TriggerAction.SpawnMonster, DestinationX = 1, DestinationZ = -2 });
+        sequence.AdditionalActions.Insert(3, new() { Action = TriggerAction.Teleport, DestinationX = 4, DestinationZ = -4 });
+        sequence.AdditionalActions[^1].TargetId = "missing";
+        play = new(map); play.AdvanceWorld(.1f);
+        Check(play.FiredTriggers.Count == 0 && !play.Map.Objects[0].DoorOpen && !play.Flags["gateOpen"].GetBoolean() &&
+            !play.Monsters.Any() && play.Player == Vector3.Zero && !play.TryTakeTriggerSound(out _), "a failed later action rolls back earlier actions");
+        sequence.AdditionalActions.Add(new());
+        ExpectInvalid(map.Validate, "actions after a dialogue");
+    }
+
+    static void NpcRoutineProgressChecks(string path)
+    {
+        var map = MapData.CreateEmpty(16, 16);
+        map.Environment.TimeOfDay = 23.8f;
+        map.Environment.DayNightCycle = true;
+        map.Environment.DayLengthSeconds = 24;
+        var night = new NpcRoutine
+        {
+            StartHour = 22, EndHour = 6, Speed = 2,
+            Points = [new() { X = 2, WaitSeconds = 1 }, new() { X = 2, Z = 2 }]
+        };
+        var npc = new NpcData { X = 2, Z = 2, Routines = [night] };
+        map.Npcs.Add(npc);
+        var play = new PlaySession(MapData.Parse(map.Serialize()));
+        void Advance(int ticks) { for (int tick = 0; tick < ticks; tick++) play.AdvanceWorld(.1f); }
+        bool At(float x, float z) => Vector2.Distance(new(play.Map.Npcs[0].X, play.Map.Npcs[0].Z), new(x, z)) < .03f;
+        Advance(12);
+        Check(At(4, 2) && play.TimeOfDay < 2 && night.IsActiveAt(0) && !night.IsActiveAt(6), "overnight NPC walks and stops after midnight");
+        play.SaveProgress(path);
+        Advance(16);
+        Check(play.Map.Npcs[0].Z > 2.4f, "NPC leaves a waypoint after a timed stop");
+        play.LoadProgress(path);
+        Check(At(4, 2), "progress restores NPC position");
+        Advance(4);
+        Check(At(4, 2), "progress restores the remaining wait");
+        play.AdvanceWorld(7);
+        Advance(15);
+        Check(At(2, 2), "NPC returns to its authored position outside its schedule");
+        play.Restart();
+        Check(At(2, 2) && npc.X == 2 && npc.Z == 2, "restart resets movement and keeps authored data intact");
+
+        night.Loop = false;
+        night.StartHour = night.EndHour = 0;
+        night.Points = [new() { X = 1.5f, Z = .5f }];
+        npc.Routines.Add(new() { Points = [new() { Z = -2 }] });
+        map.WallCells.Add(new() { X = 11, Z = 10 });
+        // Target is on a solid cell. It must remain unreachable even with no other routine available.
+        play = new(map); Advance(30);
+        Check(!At(3.5f, 2.5f) && play.Map.Npcs[0].Z > 1, "NPC follows schedule priority and respects walls");
+        map.WallCells.Clear();
+        play = new(map); Advance(30);
+        Check(At(3.5f, 2.5f), "a one-way routine stays at its last point");
     }
     static void ExpectInvalid(Action action, string message)
     {

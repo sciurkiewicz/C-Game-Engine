@@ -4,13 +4,20 @@ using static Raylib_cs.Raylib;
 
 sealed partial class EditorApp
 {
-    bool WorldPlacementActive => drawingTrigger || drawingColliderId != null;
+    bool WorldPlacementActive => drawingTrigger || drawingColliderId != null || npcRouteDraft != null;
     void UpdateWorldPlacement(float dt)
     {
+        if (npcRouteDraft != null && IsKeyPressed(KeyboardKey.Escape))
+        {
+            npcRouteDraft = null;
+            EndCameraLook();
+            return;
+        }
         if (IsKeyPressed(KeyboardKey.Escape))
         { drawingTrigger = false; drawingColliderId = null; triggerStart = triggerEnd = null; colliderPoints.Clear(); status = "Drawing cancelled."; return; }
         if (UpdateMinimapInput()) return;
         if (UpdateEditorCamera(dt, IsKeyDown(KeyboardKey.LeftControl) || IsKeyDown(KeyboardKey.RightControl))) return;
+        if (npcRouteDraft != null) { UpdateNpcRoutinePlacement(); return; }
         if (drawingColliderId != null)
         {
             var entity = document.Map.SceneEntities.FirstOrDefault(e => e.Id == drawingColliderId);
@@ -124,6 +131,7 @@ sealed partial class EditorApp
                 DrawSphereWires(document.Map.GroundPosition(sound.X, sound.Z) + Vector3.UnitY * .3f, .22f, 4, 8, new(100, 190, 255, 255));
         }
         foreach (var selected in SelectionGroup) DrawColliderOutline(document.Map, selected, CollisionGeometry.Solid(selected) ? Accent : Muted);
+        DrawNpcRoutineGizmos();
         if (triggerStart is { } start && triggerEnd is { } end)
             DrawGroundLoop(document.Map, new Vector2[] { new(start.X, start.Z), new(end.X, start.Z), new(end.X, end.Z), new(start.X, end.Z) }, Accent);
         if (drawingColliderId != null && document.Map.SceneEntities.FirstOrDefault(e => e.Id == drawingColliderId) is { } entity)
@@ -133,7 +141,7 @@ sealed partial class EditorApp
             DrawGroundLoop(document.Map, points, Accent, false);
             foreach (var point in colliderPoints) DrawCube(document.Map.GroundPosition(entity.X + point.X, entity.Z + point.Z) + Vector3.UnitY * .1f, .12f, .12f, .12f, Accent);
         }
-        if (tool == EditTool.Place && activePrefab != null && InViewport && !ModalOpen && MouseTerrainPoint is { } hit)
+        if (tool == EditTool.Place && !UsingSelectionCursor && activePrefab != null && InViewport && !ModalOpen && MouseTerrainPoint is { } hit)
         {
             var point = Snap(hit);
             foreach (var item in activePrefab.Entities)

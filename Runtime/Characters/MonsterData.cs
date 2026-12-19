@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 sealed class MonsterData : SceneObject
 {
@@ -9,6 +10,8 @@ sealed class MonsterData : SceneObject
     public float DetectionRange { get; set; } = 6;
     public float AttackRange { get; set; } = 1;
     public float AttackCooldown { get; set; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefeatFlag { get; set; }
     public MonsterData() { Height = 1.6f; }
 }
 
@@ -22,7 +25,8 @@ sealed partial class MapData
             !Contains(m.X, m.Z) || !ValidHeight(m.Height) || (m.Asset != "" && !ProjectPaths.ValidAssetId(m.Asset)) ||
             m.MaxHealth is < 1 or > 10000 || m.Damage is < 1 or > 1000 ||
             !InRange(m.MoveSpeed, .25f, 10) || !InRange(m.DetectionRange, 1, 64) ||
-            !InRange(m.AttackRange, .5f, 5) || !InRange(m.AttackCooldown, .2f, 10)))
+            !InRange(m.AttackRange, .5f, 5) || !InRange(m.AttackCooldown, .2f, 10) ||
+            m.DefeatFlag != null && !WorldFlags.ValidName(m.DefeatFlag)))
             throw new InvalidDataException("Invalid monsters or combat settings.");
     }
     static bool InRange(float value, float min, float max) => float.IsFinite(value) && value >= min && value <= max;

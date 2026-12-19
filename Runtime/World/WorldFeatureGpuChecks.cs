@@ -65,6 +65,7 @@ static class WorldFeatureGpuChecks
             foreach (var projection in Enum.GetValues<ViewProjection>())
             {
                 map = MapData.CreateEmpty(32, 32); map.Environment.Shadows = false;
+                map.Player.Asset = ""; // The blue-channel comparison needs the solid blue marker.
                 var camera = new FollowCamera(Vector3.Zero, new() { Projection = projection }); view = camera.View; player = Vector3.Zero;
                 scenery = new() { Asset = spriteId, X = camera.Backward.X * 1.5f, Z = camera.Backward.Z * 1.5f, Height = 5 };
                 map.Objects.Add(scenery);

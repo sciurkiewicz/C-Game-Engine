@@ -84,13 +84,15 @@ sealed partial class MapData
 {
     public List<ChestData> Chests { get; set; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
-    public IEnumerable<SceneObject> SceneEntities => Objects.Concat<SceneObject>(Npcs).Concat(Chests).Concat(Monsters);
+    public IEnumerable<SceneObject> SceneEntities => StoredEntities.Where(o => !GroundGrass.IsLegacyPatch(o));
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<SceneObject> StoredEntities => Objects.Concat<SceneObject>(Npcs).Concat(Chests).Concat(Monsters);
     void ValidateInventory()
     {
         if (Player.Inventory == null || Chests == null || Chests.Count > 1000 || Chests.Any(c => c == null ||
             string.IsNullOrWhiteSpace(c.Id) || !ProjectPaths.ValidAssetId(c.Asset) || !Contains(c.X, c.Z) || !ValidHeight(c.Height) ||
             string.IsNullOrWhiteSpace(c.Name) || c.Name.Length > 80 || c.Contents == null) ||
-            SceneEntities.Select(o => o.Id).Distinct().Count() != Objects.Count + Npcs.Count + Chests.Count + Monsters.Count)
+            StoredEntities.Select(o => o.Id).Distinct().Count() != Objects.Count + Npcs.Count + Chests.Count + Monsters.Count)
             throw new InvalidDataException("Invalid chests or player inventory.");
         Player.Inventory.Validate();
         foreach (var chest in Chests) chest.Contents.Validate();

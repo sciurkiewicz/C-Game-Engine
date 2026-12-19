@@ -59,7 +59,7 @@ sealed partial class EditorApp
     }
     void EditRoad(RoadData road)
     {
-        EndEditorGesture(); roadListOpen = false; tool = EditTool.Ground; SetGroundMode(GroundMode.Roads);
+        SwitchTool(EditTool.Ground); roadListOpen = false; SetGroundMode(GroundMode.Roads);
         ResetRoadDraft(); editingRoadId = road.Id; roadName = road.Name;
         roadMaterial = road.Material; roadWidth = road.Width; roadSoftness = road.Softness; roadClearVegetation = road.ClearVegetation;
         roadSmooth = road.Smooth;

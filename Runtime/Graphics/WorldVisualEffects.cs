@@ -33,6 +33,7 @@ sealed class WorldVisualEffects : IDisposable
     ProgramShader? brightShader, blurShader, raysShader, focusShader, composite;
     bool focusApplied;
     readonly WorldHeatHaze heatHaze = new();
+    readonly CharacterAnimations characters = new();
     Texture2D worldTexture;
     Vector4 strengths;
     public GraphicsSettings Settings => settings;
@@ -42,12 +43,14 @@ sealed class WorldVisualEffects : IDisposable
     public void Configure(GraphicsSettings value, PlaySession play)
     {
         value.Validate(); settings = value; owner = play; previousHealth = play.PlayerHealth; time = damageTime = damage = 0;
+        characters.Update(play, 0, 0);
     }
     public void Update(PlaySession play, float dt)
     {
         if (!ReferenceEquals(owner, play)) Configure(settings, play);
         if (!float.IsFinite(dt) || dt < 0) return;
         time = (time + dt) % 3600;
+        characters.Update(play, dt, time);
         damageTime = Math.Max(0, damageTime - dt);
         if (play.PlayerHealth > previousHealth) damageTime = 0;
         if (play.PlayerHealth < previousHealth && play.PlayerHitFlash > 0) damageTime = settings.DamageDuration;
@@ -101,7 +104,8 @@ sealed class WorldVisualEffects : IDisposable
     public void Render(WorldRenderer renderer, MapData map, Camera3D camera, Vector3 player, int w, int h, float hour)
     {
         w = Math.Max(1,w); h = Math.Max(1,h); EnsureTargets(w,h);
-        var frame = new WorldVisualFrame(settings,time,camera,hour,map.Type == MapType.OpenWorld); LastFrame = frame;
+        var frame = new WorldVisualFrame(settings,time,camera,hour,map.Type == MapType.OpenWorld) { Characters = characters };
+        LastFrame = frame;
         renderer.PrepareWater(map,camera,w,h,hour,frame,player);
         BeginTextureMode(scene); ClearBackground(new(38,47,54,255)); BeginMode3D(camera);
         renderer.Draw(map,camera,false,player,w,h,hour,visuals: frame);

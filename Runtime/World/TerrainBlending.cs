@@ -12,6 +12,7 @@ sealed class TerrainBlending : IDisposable
     KeyValuePair<string, Texture2D>[] materials = [];
     readonly Dictionary<string, int> indices = [];
     readonly RoadMaterialMask roads = new();
+    public RoadMaterialMask RoadMask => roads;
     readonly int atlasLayoutLocation, lookupLocation, lookupOriginLocation, mapSizeLocation, textureAxesLocation;
     readonly int roadMapLocation, roadWindowLocation;
     readonly int shoreParametersLocation;

@@ -42,7 +42,13 @@ sealed partial class EditorApp
         MonsterStepper("Zasięg wykrywania (m)", monster.DetectionRange, x + 314, y + 168, 1, 1, 64, v => monster.DetectionRange = v);
         MonsterStepper("Zasięg ataku (m)", monster.AttackRange, x + 24, y + 242, .25f, .5f, 5, v => monster.AttackRange = v);
         MonsterStepper("Przerwa między atakami (s)", monster.AttackCooldown, x + 314, y + 242, .1f, .2f, 10, v => monster.AttackCooldown = v);
-        Label("W grze: Spacja = atak. Po śmierci: Enter = restart.", x + 24, y + 317, 14, Text);
+        string defeat = monster.DefeatFlag is { } flag ? "Po pokonaniu ustaw true: " + ShortFlagText(flag, 32) : "Po pokonaniu: wybierz flagę logiczną";
+        if (Button(defeat, x + 24, y + 310, 532, monster.DefeatFlag != null,
+            monster.DefeatFlag != null || document.Map.Flags.Values.Any(value => WorldFlags.Kind(value) == FlagKind.Boolean), true))
+        {
+            document.Checkpoint();
+            monster.DefeatFlag = NextFlagName(monster.DefeatFlag, FlagKind.Boolean);
+        }
         if (Button("Cofnij", x + 24, y + 352, 100, false, document.CanUndo, true)) Undo();
         if (Button("Zamknij", x + 432, y + 352, 124, true, true, true)) monsterSettingsId = null;
     }

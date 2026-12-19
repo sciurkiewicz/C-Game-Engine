@@ -16,7 +16,7 @@ static class Biomes
     public static BiomeDefinition Create(BiomeKind kind, IEnumerable<string> terrainIds, IEnumerable<SpriteAsset> sprites)
     {
         var terrain = terrainIds.ToHashSet();
-        var all = sprites.Where(s => s.Id.StartsWith("objects/") && s.Id != ChestData.DefaultAsset).OrderBy(s => s.Id).ToArray();
+        var all = sprites.Where(s => s.Id.StartsWith("objects/") && s.Id != ChestData.DefaultAsset && !GroundGrass.IsTexture(s.Id)).OrderBy(s => s.Id).ToArray();
         string Material(string desired, string fallback) => terrain.Contains(desired) ? desired : fallback;
         var rocks = all.Where(s => s.Id.Contains("/rocks/"));
         var plants = all.Where(s => s.Id.Contains("/vegetation/"));

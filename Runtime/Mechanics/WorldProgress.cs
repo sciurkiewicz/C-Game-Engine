@@ -15,6 +15,8 @@ sealed class WorldProgress
     public Dictionary<string, int> MonsterHealth { get; set; } = [];
     public Dictionary<string, GroundPoint2> MonsterSpawns { get; set; } = [];
     public HashSet<string> FiredTriggers { get; set; } = [];
+    public Dictionary<string, HashSet<string>> SeenDialogues { get; set; } = [];
+    public Dictionary<string, NpcRoutineProgress> NpcRoutines { get; set; } = [];
     public void Validate()
     {
         if (Original == null || State == null) throw new InvalidDataException("Missing saved world.");
@@ -24,6 +26,14 @@ sealed class WorldProgress
             MonsterHealth.Count != State.Monsters.Count || State.Monsters.Any(m => !MonsterHealth.TryGetValue(m.Id, out int hp) || hp < 1 || hp > m.MaxHealth) ||
             FiredTriggers.Count > State.Triggers.Count || FiredTriggers.Any(id => !State.Triggers.Any(t => t.Id == id)))
             throw new InvalidDataException("Invalid saved player, monsters or trigger progress.");
+        var npcs = State.Npcs.ToDictionary(npc => npc.Id);
+        if (SeenDialogues == null || SeenDialogues.Count > npcs.Count || SeenDialogues.Any(pair =>
+            !npcs.TryGetValue(pair.Key, out var npc) || pair.Value == null || pair.Value.Count is < 1 or > NpcData.MaxAlternateDialogues + 1 ||
+            pair.Value.Any(id => !npc.Dialogues.Any(tree => tree.Once && tree.StartId == id))))
+            throw new InvalidDataException("Invalid conversation progress.");
+        if (NpcRoutines == null || NpcRoutines.Count > npcs.Count || NpcRoutines.Any(pair =>
+            !npcs.TryGetValue(pair.Key, out var npc) || pair.Value == null || !pair.Value.IsValid(npc)))
+            throw new InvalidDataException("Invalid NPC routine progress.");
         // Earlier progress files can infer authored spawns; new files also preserve trigger-spawned actors.
         if (MonsterSpawns.Count == 0)
             foreach (var monster in State.Monsters)
@@ -42,12 +52,23 @@ sealed class GameProgress
     public string EntryMap { get; set; } = "";
     public string CurrentMap { get; set; } = "";
     public Dictionary<string, WorldProgress> Worlds { get; set; } = [];
+    public Dictionary<string, JsonElement> Flags { get; set; } = [];
     public void Validate(string entryMap)
     {
         if (Version != 1 || EntryMap != entryMap || string.IsNullOrWhiteSpace(CurrentMap) || Worlds == null || Worlds.Count is < 1 or > 32 ||
-            !Worlds.ContainsKey(CurrentMap) || Worlds.Any(w => string.IsNullOrWhiteSpace(w.Key) || w.Key.Length > 2048 || w.Value == null))
+            !Worlds.ContainsKey(CurrentMap) || Worlds.Any(w => string.IsNullOrWhiteSpace(w.Key) || w.Key.Length > 2048 || w.Value == null) ||
+            !WorldFlags.ValidValues(Flags, WorldFlags.MapLimit * 32))
             throw new InvalidDataException("This progress file belongs to another map or is invalid.");
-        foreach (var world in Worlds.Values) world.Validate();
+        var known = new Dictionary<string, FlagKind?>();
+        foreach (var world in Worlds.Values)
+        {
+            world.Validate();
+            foreach (var (flag, value) in world.State.Flags)
+                if (!known.TryAdd(flag, WorldFlags.Kind(value)) && known[flag] != WorldFlags.Kind(value))
+                    throw new InvalidDataException("Conflicting types for flag " + flag);
+        }
+        if (Flags.Any(pair => !known.TryGetValue(pair.Key, out var type) || type != WorldFlags.Kind(pair.Value)))
+            throw new InvalidDataException("Saved flags do not match world flag declarations.");
     }
     public static string SavePath(string mapPath, bool editor = false)
     {
@@ -65,6 +86,8 @@ sealed partial class PlaySession
     Dictionary<string, WorldProgress> visitedWorlds = [];
     public HashSet<string> FiredTriggers { get; private set; } = [];
     readonly HashSet<string> insideTriggers = [];
+    readonly Queue<string> triggerSounds = [];
+    public bool TryTakeTriggerSound(out string? clip) => triggerSounds.TryDequeue(out clip);
     public float TimeOfDay { get; private set; }
     public string Notice { get; private set; } = "";
     float noticeSeconds;
@@ -72,46 +95,89 @@ sealed partial class PlaySession
     void ResetWorldState()
     {
         TimeOfDay = Map.AlwaysDark ? 0 : Map.Environment.TimeOfDay;
-        FiredTriggers.Clear(); insideTriggers.Clear(); Notice = ""; noticeSeconds = 0;
+        InitializeNpcRoutines(Map);
+        FiredTriggers.Clear(); insideTriggers.Clear(); npcsInGreetingRange.Clear(); Notice = ""; noticeSeconds = 0;
     }
     public void AdvanceWorld(float dt)
     {
         if (!float.IsFinite(dt) || dt <= 0 || !PlayerAlive || Dialogue.Active || InventoryOpen) return;
         if (Map.AlwaysDark) TimeOfDay = 0;
         else if (Map.Environment.DayNightCycle) TimeOfDay = (TimeOfDay + dt * 24 / Map.Environment.DayLengthSeconds) % 24;
+        UpdateNpcRoutines(dt);
         var entered = Map.Triggers.Where(t => t.Enabled && t.Contains(Player)).ToArray();
         var previous = insideTriggers.ToHashSet(); insideTriggers.Clear();
-        foreach (var trigger in entered) insideTriggers.Add(trigger.Id);
+        foreach (var trigger in entered)
+            if (previous.Contains(trigger.Id)) insideTriggers.Add(trigger.Id);
         foreach (var trigger in entered)
         {
-            if (previous.Contains(trigger.Id) || trigger.Once && FiredTriggers.Contains(trigger.Id)) continue;
-            FiredTriggers.Add(trigger.Id);
+            if (!insideTriggers.Add(trigger.Id) || trigger.Once && FiredTriggers.Contains(trigger.Id) ||
+                trigger.Conditions?.Any(condition => !MatchesFlag(condition)) == true) continue;
+            bool newlyFired = FiredTriggers.Add(trigger.Id);
             var oldMap = Map;
-            if (!ExecuteTrigger(trigger)) FiredTriggers.Remove(trigger.Id);
-            if (!ReferenceEquals(oldMap, Map) || Dialogue.Active) break;
+            var oldPosition = Player;
+            if (!ExecuteTrigger(trigger) && newlyFired) FiredTriggers.Remove(trigger.Id);
+            if (!ReferenceEquals(oldMap, Map) || oldPosition != Player || Dialogue.Active) break;
         }
+        UpdateNpcGreetingRange(allowGreeting: !Dialogue.Active);
     }
     bool ExecuteTrigger(TriggerData trigger)
     {
-        switch (trigger.Action)
+        var position = Player;
+        var undo = trigger.AdditionalActions is { Count: > 0 } ? new Stack<Action>() : null;
+        var sounds = new List<string>();
+        foreach (var step in trigger.Steps)
         {
-            case TriggerAction.Message: ShowNotice(trigger.Text); return true;
+            if (ExecuteTriggerStep(trigger, step, undo, sounds)) continue;
+            if (undo != null)
+                while (undo.TryPop(out var revert)) revert();
+            if (Player != position) { Player = position; Camera.Snap(position); }
+            return false;
+        }
+        foreach (var clip in sounds)
+            if (triggerSounds.Count < 64) triggerSounds.Enqueue(clip);
+        return true;
+    }
+
+    bool ExecuteTriggerStep(TriggerData trigger, TriggerStep step, Stack<Action>? undo, List<string> sounds)
+    {
+        switch (step.Action)
+        {
+            case TriggerAction.Message: ShowNotice(step.Text); return true;
+            case TriggerAction.PlaySound:
+                if (Map.Environment.Audio) sounds.Add(step.SoundClip ?? "fire");
+                return true;
             case TriggerAction.Dialogue:
-                if (Map.Npcs.FirstOrDefault(n => n.Id == trigger.TargetId) is { } npc) { Dialogue.Begin(npc); return true; }
+                if (Map.Npcs.FirstOrDefault(n => n.Id == step.TargetId) is { } npc && TryStartDialogue(npc)) return true;
                 break;
+            case TriggerAction.SetFlag:
+                if (step.FlagChange is { } change && flags.TryGetValue(change.Flag, out var previous) && SetFlag(change.Flag, change.Value))
+                {
+                    undo?.Push(() => flags[change.Flag] = previous);
+                    return true;
+                }
+                ShowNotice("Cannot set flag for trigger: " + trigger.Name); return false;
             case TriggerAction.ToggleDoor:
-                if (Map.SceneEntities.FirstOrDefault(o => o.Id == trigger.TargetId && o.IsDoor) is { } door)
-                { door.DoorOpen = !door.DoorOpen; ShowNotice(door.DoorOpen ? "Door opened." : "Door closed."); return true; }
+                if (Map.SceneEntities.FirstOrDefault(o => o.Id == step.TargetId && o.IsDoor) is { } door)
+                {
+                    bool wasOpen = door.DoorOpen;
+                    undo?.Push(() => door.DoorOpen = wasOpen);
+                    door.DoorOpen = !wasOpen;
+                    ShowNotice(door.DoorOpen ? "Door opened." : "Door closed.");
+                    return true;
+                }
                 break;
             case TriggerAction.SpawnMonster:
                 if (Map.Monsters.Count >= 1000) { ShowNotice("Monster limit reached."); return false; }
-                var monster = JsonSerializer.Deserialize<MonsterData>(JsonSerializer.Serialize(trigger.MonsterTemplate))!;
-                monster.Id = Guid.NewGuid().ToString("N"); monster.X = trigger.DestinationX; monster.Z = trigger.DestinationZ;
-                Map.Monsters.Add(monster); monsters.Add(monster.Id, new(monster, Map.GroundPosition(monster))); return true;
+                var monster = ScenePrefab.Clone(step.MonsterTemplate);
+                monster.Id = Guid.NewGuid().ToString("N"); monster.X = step.DestinationX; monster.Z = step.DestinationZ;
+                Map.Monsters.Add(monster);
+                monsters.Add(monster.Id, new(monster, Map.GroundPosition(monster)));
+                undo?.Push(() => { Map.Monsters.Remove(monster); monsters.Remove(monster.Id); });
+                return true;
             case TriggerAction.Teleport:
-                Player = Map.GroundPosition(trigger.DestinationX, trigger.DestinationZ); Camera.Snap(Player); return true;
+                Player = Map.GroundPosition(step.DestinationX, step.DestinationZ); Camera.Snap(Player); return true;
             case TriggerAction.ChangeMap:
-                return ChangeMap(trigger.MapFile, trigger.DestinationX, trigger.DestinationZ);
+                return ChangeMap(step.MapFile, step.DestinationX, step.DestinationZ);
         }
         ShowNotice("Trigger target is missing: " + trigger.Name); return false;
     }
@@ -119,11 +185,14 @@ sealed partial class PlaySession
     {
         Original = initialMap.Restore(), State = Map, PlayerX = Player.X, PlayerZ = Player.Z, Health = PlayerHealth, MaxHealth = Character.MaxHealth,
         TimeOfDay = TimeOfDay, FiredTriggers = FiredTriggers.ToHashSet(), MonsterHealth = monsters.ToDictionary(m => m.Key, m => m.Value.Health),
+        SeenDialogues = seenDialogues.ToDictionary(pair => pair.Key, pair => pair.Value.ToHashSet()),
+        NpcRoutines = CaptureNpcRoutines(),
         MonsterSpawns = monsters.ToDictionary(m => m.Key, m => new GroundPoint2(m.Value.Spawn.X, m.Value.Spawn.Z))
     };
     void RestoreProgress(WorldProgress world)
     {
         initialMap = MapSnapshot.Capture(world.Original); Map = world.State;
+        InitializeNpcRoutines(world.Original, world.NpcRoutines);
         Player = Map.GroundPosition(world.PlayerX, world.PlayerZ);
         Dialogue.Close(); CloseInventory(); InitializeCombat();
         foreach (var actor in Map.Monsters)
@@ -132,7 +201,8 @@ sealed partial class PlaySession
             monsters[actor.Id] = new(actor, Map.GroundPosition(spawn.X, spawn.Z)) { Health = world.MonsterHealth[actor.Id] };
         }
         PlayerHealth = Math.Min(world.Health, Character.MaxHealth); TimeOfDay = Map.AlwaysDark ? 0 : world.TimeOfDay;
-        FiredTriggers = world.FiredTriggers.ToHashSet(); insideTriggers.Clear();
+        FiredTriggers = world.FiredTriggers.ToHashSet(); insideTriggers.Clear(); npcsInGreetingRange.Clear();
+        seenDialogues = world.SeenDialogues.ToDictionary(pair => pair.Key, pair => pair.Value.ToHashSet());
         // Loading while standing in a repeatable trigger must not execute it a second time.
         foreach (var trigger in Map.Triggers.Where(t => t.Enabled && t.Contains(Player))) insideTriggers.Add(trigger.Id);
         Camera.ApplySettings(Map.Runtime); Camera.Snap(Player);
@@ -153,6 +223,9 @@ sealed partial class PlaySession
             var target = destination?.State ?? MapData.Load(path);
             if (!target.Contains(x, z)) throw new InvalidDataException("Map entrance is outside the destination map.");
             if (destination == null && visitedWorlds.Keys.Append(CurrentMapPath).Distinct().Count() >= 32) throw new InvalidDataException("Visited map limit reached.");
+            foreach (var (flag, value) in target.Flags)
+                if (flags.TryGetValue(flag, out var current) && WorldFlags.Kind(current) != WorldFlags.Kind(value))
+                    throw new InvalidDataException("Conflicting types for flag " + flag);
             var inventory = ScenePrefab.Clone(Inventory); int health = PlayerHealth;
             // Check carried items before changing either world; a malformed destination cannot partially load.
             var previousInventory = target.Player.Inventory;
@@ -163,8 +236,10 @@ sealed partial class PlaySession
             else
             {
                 Map = target; Map.Player.Inventory = inventory;
+                seenDialogues = [];
                 initialMap = MapSnapshot.Capture(Map); InitializeCombat(); ResetWorldState();
             }
+            RegisterFlags(Map);
             CurrentMapPath = path; Map.Player.Inventory = inventory; PlayerHealth = health;
             Player = Map.GroundPosition(x, z); insideTriggers.Clear(); Dialogue.Close(); CloseInventory();
             Camera.ApplySettings(Map.Runtime); Camera.Snap(Player); ShowNotice("Entered " + Path.GetFileNameWithoutExtension(path)); return true;
@@ -175,7 +250,7 @@ sealed partial class PlaySession
     public void SaveProgress(string path)
     {
         var worlds = new Dictionary<string, WorldProgress>(visitedWorlds) { [CurrentMapPath] = CaptureProgress() };
-        var progress = new GameProgress { EntryMap = entryMapPath, CurrentMap = CurrentMapPath, Worlds = worlds };
+        var progress = new GameProgress { EntryMap = entryMapPath, CurrentMap = CurrentMapPath, Worlds = worlds, Flags = flags };
         progress.Validate(entryMapPath);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         string temporary = path + ".tmp";
@@ -192,8 +267,12 @@ sealed partial class PlaySession
         using var stream = File.OpenRead(path);
         var progress = JsonSerializer.Deserialize<GameProgress>(stream) ?? throw new InvalidDataException("Empty progress file.");
         progress.Validate(entryMapPath);
+        triggerSounds.Clear();
         RestoreProgress(progress.Worlds[progress.CurrentMap]);
         CurrentMapPath = progress.CurrentMap; visitedWorlds = progress.Worlds;
+        flags = new(progress.Flags);
+        foreach (var world in visitedWorlds.Values) RegisterFlags(world.State);
+        UpdateNpcGreetingRange(allowGreeting: false);
         ShowNotice("Progress loaded.");
     }
     void UpdateProgressInput(float dt)

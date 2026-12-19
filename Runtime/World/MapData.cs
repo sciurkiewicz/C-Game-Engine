@@ -106,7 +106,7 @@ sealed partial class MapData
         if (Runtime == null) throw new InvalidDataException("Missing runtime settings.");
         Runtime.Validate();
         if (Player == null || !Contains(Player.X, Player.Z) || !ValidHeight(Player.Height) ||
-            (Player.Asset != null && !ProjectPaths.ValidAssetId(Player.Asset)))
+            (Player.Asset is { Length: > 0 } && !ProjectPaths.ValidAssetId(Player.Asset)))
             throw new InvalidDataException("Invalid player start.");
         if (Objects == null || Objects.Count > 10000 || Objects.Any(o => o == null ||
             string.IsNullOrWhiteSpace(o.Id) || !ProjectPaths.ValidAssetId(o.Asset) || !Contains(o.X, o.Z) || !ValidHeight(o.Height)) ||
@@ -117,7 +117,12 @@ sealed partial class MapData
             (n.Asset != "" && !ProjectPaths.ValidAssetId(n.Asset)) || n.Dialogue == null) ||
             Objects.Select(o => o.Id).Concat(Npcs.Select(n => n.Id)).Distinct().Count() != Objects.Count + Npcs.Count)
             throw new InvalidDataException("Invalid NPCs.");
-        foreach (var npc in Npcs) npc.Dialogue.Validate();
+        foreach (var npc in Npcs)
+        {
+            npc.ValidateDialogues();
+            if (npc.Routines == null || npc.Routines.Count > NpcRoutine.Limit || npc.Routines.Any(routine => routine == null || !routine.IsValid()))
+                throw new InvalidDataException("Invalid routines for " + npc.Name);
+        }
         ValidateMonsters();
         ValidateInventory();
         ValidateWorldFeatures();

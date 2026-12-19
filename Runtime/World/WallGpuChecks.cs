@@ -65,6 +65,7 @@ static class WallGpuChecks
             map.Type = MapType.OpenWorld; map.Lights.Clear(); map.Walls.Clear();
             camera = new FollowCamera(Vector3.Zero, new() { InitialDistance = 22 }).View;
             player = Vector3.Zero;
+            map.Player.Asset = ""; // Measure the blue marker through the fading wall.
             map.Walls.Add(new() { Height = 4, Points = [new(1.4f, -3), new(1.4f, 3)] });
             map.Environment.FadeOccluders = false;
             var opaque = Capture();

@@ -111,7 +111,8 @@ static class WorldLighting
     {
         foreach (var light in map.Lights.Where(l => l.Enabled)) yield return light;
         foreach (var fire in map.Objects.Where(o => IsFire(o.Asset)))
-            yield return new() { Id = fire.Id, X = fire.X, Z = fire.Z, Height = Math.Min(fire.Height, 2), Radius = 6,
+            yield return new() { Id = fire.Id, X = fire.X, Z = fire.Z,
+                Height = Math.Min(fire.Asset == WorldEffectCatalog.FireId ? fire.Height * .45f : fire.Height, 2), Radius = 6,
                 Intensity = FireIntensity(fire.Id, frame), R = 255, G = 155, B = 65 };
     }
     static float FireIntensity(string id, WorldVisualFrame? frame)
@@ -128,7 +129,7 @@ static class WorldLighting
             .30f * MathF.Sin(time * 13.1f + phase * 1.7f) + .15f * MathF.Sin(time * 23.7f + phase * 2.3f);
         return baseIntensity * (1 + flicker * Math.Clamp(frame.Settings.LightFlickerStrength, 0, 1));
     }
-    public static bool IsFire(string id) => id.Contains("campfire", StringComparison.OrdinalIgnoreCase) ||
+    public static bool IsFire(string id) => id == WorldEffectCatalog.FireId || id.Contains("campfire", StringComparison.OrdinalIgnoreCase) ||
         id.Contains("torch", StringComparison.OrdinalIgnoreCase) || id.Contains("ognisko", StringComparison.OrdinalIgnoreCase) ||
         id.Contains("pochodnia", StringComparison.OrdinalIgnoreCase);
     public static PointLightData[] Nearby(MapData map, Vector3 focus, WorldVisualFrame? frame = null) => Enabled(map)

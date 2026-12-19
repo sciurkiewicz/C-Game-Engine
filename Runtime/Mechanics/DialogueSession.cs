@@ -1,18 +1,21 @@
 // Pure dialogue state shared by the runtime and editor playtest.
 sealed class DialogueSession
 {
+    DialogueTree? tree;
     public NpcData? Speaker { get; private set; }
     public DialogueNode? Current { get; private set; }
     public bool Active => Speaker != null;
-    public IReadOnlyList<DialogueNode> Choices => Speaker == null || Current == null ? [] :
-        Current.Next.Select(Speaker.Dialogue.Node).Where(n => n.Kind == DialogueKind.Player).ToArray();
-    public DialogueNode? Continuation => Speaker == null || Current == null ? null :
-        Current.Next.Select(Speaker.Dialogue.Node).FirstOrDefault(n => n.Kind == DialogueKind.Npc);
-    public void Begin(NpcData npc)
+    public IReadOnlyList<DialogueNode> Choices => tree == null || Current == null ? [] :
+        Current.Next.Select(tree.Node).Where(n => n.Kind == DialogueKind.Player).ToArray();
+    public DialogueNode? Continuation => tree == null || Current == null ? null :
+        Current.Next.Select(tree.Node).FirstOrDefault(n => n.Kind == DialogueKind.Npc);
+    public void Begin(NpcData npc, DialogueTree? conversation = null)
     {
-        npc.Dialogue.Validate();
+        conversation ??= npc.Dialogue;
+        conversation.Validate();
         Speaker = npc;
-        Current = npc.Dialogue.Node(npc.Dialogue.Node(npc.Dialogue.StartId).Next.Single());
+        tree = conversation;
+        Current = tree.Node(tree.Node(tree.StartId).Next.Single());
     }
     public void Choose(int index)
     {
@@ -20,7 +23,7 @@ sealed class DialogueSession
         if (index < 0 || index >= choices.Count) return;
         var reply = choices[index];
         if (reply.Next.Count == 0) Close();
-        else Current = Speaker!.Dialogue.Node(reply.Next.Single());
+        else Current = tree!.Node(reply.Next.Single());
     }
     public void Advance()
     {
@@ -28,5 +31,5 @@ sealed class DialogueSession
         if (Continuation is { } next) Current = next;
         else if (Choices.Count == 0) Close();
     }
-    public void Close() { Speaker = null; Current = null; }
+    public void Close() { Speaker = null; Current = null; tree = null; }
 }

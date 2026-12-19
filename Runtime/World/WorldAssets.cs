@@ -4,6 +4,7 @@ using static Raylib_cs.Raylib;
 
 sealed record SpriteAsset(string Id, Texture2D Texture, int PixelWidth = 0, int PixelHeight = 0)
 {
+    public CharacterRig? Rig { get; init; }
     public const float PixelsPerUnit = 128;
     public int SourceWidth => PixelWidth > 0 ? PixelWidth : Texture.Width;
     public int SourceHeight => PixelHeight > 0 ? PixelHeight : Texture.Height;
@@ -22,6 +23,7 @@ sealed class WorldAssets : IDisposable
     public Shader ShadowShader { get; }
     public Shader WaterShader { get; }
     public Shader WallShader { get; }
+    public GroundGrass Grass { get; }
     TerrainBlending? terrainBlending;
     public TerrainBlending TerrainBlending => terrainBlending ??= new();
     TerrainChunkCache? terrainMeshes;
@@ -69,11 +71,23 @@ sealed class WorldAssets : IDisposable
             {
                 var img = LoadImage(path);
                 if (img.Width <= 0 || img.Height <= 0) { Warnings.Add(Path.GetFileName(path)); continue; }
-                if (directory != "terrain") ImageAlphaCrop(ref img, .02f);
+                var rigPath = Path.ChangeExtension(path, ".rig.json");
+                CharacterRig? rig = null;
+                if (directory == "characters" && File.Exists(rigPath))
+                {
+                    try { rig = CharacterRig.Load(rigPath, img.Width, img.Height); }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+                    {
+                        UnloadImage(img);
+                        Warnings.Add(Path.GetFileName(rigPath) + ": " + ex.Message);
+                        continue;
+                    }
+                }
+                if (directory != "terrain" && rig == null) ImageAlphaCrop(ref img, .02f);
                 // Cropping removes empty space; GPU downsampling must preserve the original pixel scale.
-                int pixelWidth = img.Width, pixelHeight = img.Height;
+                int pixelWidth = rig?.Width ?? img.Width, pixelHeight = rig?.Height ?? img.Height;
                 int maxTextureSize = directory == "terrain" ? 1536 : 768;
-                if (Math.Max(img.Width, img.Height) > maxTextureSize)
+                if (rig == null && Math.Max(img.Width, img.Height) > maxTextureSize)
                 {
                     float scale = (float)maxTextureSize / Math.Max(img.Width, img.Height);
                     ImageResize(ref img, Math.Max(1, (int)(img.Width * scale)), Math.Max(1, (int)(img.Height * scale)));
@@ -81,16 +95,19 @@ sealed class WorldAssets : IDisposable
                 var texture = LoadTextureFromImage(img);
                 UnloadImage(img);
                 if (!IsTextureValid(texture)) { Warnings.Add(Path.GetFileName(path)); continue; }
-                SetTextureFilter(texture, TextureFilter.Bilinear);
                 string id = Path.GetRelativePath(ProjectPaths.AssetRoot, path).Replace('\\', '/');
+                bool mipmaps = GroundGrass.IsTexture(id) || rig != null;
+                if (mipmaps) GenTextureMipmaps(ref texture);
+                SetTextureFilter(texture, mipmaps ? TextureFilter.Trilinear : TextureFilter.Bilinear);
                 if (directory == "terrain") Terrain.Add(defaultTerrain.GetValueOrDefault(id, id), texture);
-                else Sprites.Add(id, new(id, texture, pixelWidth, pixelHeight));
+                else Sprites.Add(id, new(id, texture, pixelWidth, pixelHeight) { Rig = rig });
             }
         }
         foreach (var (id, name) in defaultTerrain)
             if (!Terrain.ContainsKey(name))
                 throw new InvalidDataException("Cannot load required terrain texture: " + id);
         WorldEffectCatalog.Register(this);
+        Grass = new(Sprites);
     }
     public void Dispose()
     {
@@ -100,6 +117,7 @@ sealed class WorldAssets : IDisposable
         wallMeshes?.Dispose();
         effectParticles?.Dispose();
         waterSurfaces.Dispose();
+        Grass.Dispose();
         UnloadShader(ShadowShader);
         UnloadShader(WaterShader);
         UnloadShader(WallShader);
@@ -143,11 +161,12 @@ sealed partial class WorldRenderer(WorldAssets assets)
             for (int x = bounds.MinX * 2; x < bounds.MaxX * 2; x++)
                 DrawLine3D(GridPoint(x, z), GridPoint(x + 1, z), new Color(220, 230, 220, z % 10 == 0 ? 95 : 35));
         }
+        assets.Grass.Draw(map, bounds, assets.TerrainBlending.RoadMask, camera, playerPosition, hour, visuals);
         var forward = Vector3.Normalize(camera.Target - camera.Position);
         var items = map.SceneEntities.Where(o => o.GetType() != typeof(SceneObject) || !WorldEffectCatalog.IsEffect(o.Asset))
             .Select(o => (Entity: (SceneObject?)o, o.Asset, Position: map.GroundPosition(o), o.Height,
                 Fallback: o is NpcData ? new Color(244, 192, 96, 255) : o is MonsterData ? new Color(222, 75, 86, 255) : o is ChestData ? new Color(190, 140, 70, 255) : Color.Magenta))
-            .Append((null, map.Player.Asset ?? "", player, map.Player.Height, new Color(80, 183, 255, 255)))
+            .Append((null, map.Player.Sprite, player, map.Player.Height, new Color(80, 183, 255, 255)))
             .OrderByDescending(o => Vector3.Dot(o.Item3 - camera.Position, forward));
         WorldLighting.Apply(assets.SpriteShader, map, hour, camera.Target, visuals);
         WorldVisualFrame.Apply(assets.SpriteShader, map, camera, visuals, VisualSurface.Sprite);
@@ -160,7 +179,8 @@ sealed partial class WorldRenderer(WorldAssets assets)
                 if (alpha < 255) { Rlgl.DrawRenderBatchActive(); Rlgl.DisableDepthMask(); }
                 DrawSpriteGeometry(visuals?.BillboardCamera ?? camera, item.Asset, item.Position, item.Height, item.Fallback, alpha,
                     visuals?.Wind > 0 && WorldVisualFrame.Vegetation(item.Entity), false,
-                    visuals?.Enabled == true && visuals.Settings.Outlines ? visuals.Settings.OutlineStrength : 0);
+                    visuals?.Enabled == true && visuals.Settings.Outlines ? visuals.Settings.OutlineStrength : 0,
+                    visuals?.Characters?.For((object?)item.Entity ?? map.Player) ?? default);
                 if (alpha < 255) { Rlgl.DrawRenderBatchActive(); Rlgl.EnableDepthMask(); }
             }
         }
@@ -179,11 +199,16 @@ sealed partial class WorldRenderer(WorldAssets assets)
         try { DrawSpriteGeometry(camera, id, position, height, fallback, alpha); }
         finally { EndShaderMode(); }
     }
-    void DrawSpriteGeometry(Camera3D camera, string id, Vector3 position, float height, Color fallback, byte alpha = 255, bool vegetation = false, bool silhouette = false, float outline = 0)
+    void DrawSpriteGeometry(Camera3D camera, string id, Vector3 position, float height, Color fallback, byte alpha = 255, bool vegetation = false, bool silhouette = false, float outline = 0, CharacterMotion motion = default)
     {
         var quad = GetSpriteQuad(camera, id, position, height);
         if (assets.Sprites.TryGetValue(id, out var asset))
         {
+            if (asset.Rig is { } rig)
+            {
+                DrawCharacter(quad, position, asset.Texture, rig, motion, alpha, silhouette);
+                return;
+            }
             Rlgl.SetTexture(asset.Texture.Id);
             Rlgl.Begin((int)DrawMode.Quads);
             byte tint = silhouette ? (byte)0 : (byte)255;

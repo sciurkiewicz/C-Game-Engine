@@ -14,6 +14,12 @@ sealed class DialogueNode
 sealed class DialogueTree
 {
     public const int MaxNodes = 256, MaxTextLength = 2000;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Once { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FlagSetting? Condition { get; set; }
     public string StartId { get; set; } = "";
     public List<DialogueNode> Nodes { get; set; } = [];
     public DialogueNode Node(string id) => Nodes.First(n => n.Id == id);
@@ -82,6 +88,8 @@ sealed class DialogueTree
     }
     public void Validate()
     {
+        if (Title != null && (string.IsNullOrWhiteSpace(Title) || Title.Length > 80) || Condition is { } condition && !condition.IsValid())
+            throw new InvalidDataException("Invalid conversation title or flag condition.");
         if (Nodes == null || Nodes.Count < 2 || Nodes.Count > MaxNodes || Nodes.Any(n => n == null ||
             string.IsNullOrWhiteSpace(n.Id) || !Enum.IsDefined(n.Kind) || n.Text == null || n.Text.Length > MaxTextLength ||
             n.Next == null || n.Next.Any(string.IsNullOrWhiteSpace) || n.Next.Distinct().Count() != n.Next.Count) ||

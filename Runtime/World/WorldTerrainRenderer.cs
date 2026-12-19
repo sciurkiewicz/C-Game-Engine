@@ -4,7 +4,7 @@ using static Raylib_cs.Raylib;
 
 sealed partial class WorldRenderer
 {
-    void DrawTerrain(MapData map, TerrainBounds bounds, Camera3D camera, float hour, Camera3D terrainTextureView, WorldVisualFrame? visuals)
+    internal void DrawTerrain(MapData map, TerrainBounds bounds, Camera3D camera, float hour, Camera3D terrainTextureView, WorldVisualFrame? visuals)
     {
         if (bounds.TileCount == 0) return;
         var blending = assets.TerrainBlending;

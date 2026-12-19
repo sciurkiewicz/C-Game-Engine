@@ -16,15 +16,15 @@ sealed partial class EditorApp
     string? dialogueNpcId, dialogueNodeId, replyLinkId;
     Vector2 treePan = new(20, 20);
     TextEdit? textEdit;
-    sealed class TextEdit(string title, string value, int limit, bool multiline, Action<string> apply)
+    sealed class TextEdit(string title, string value, int limit, bool multiline, Action<string> apply, bool allowEmpty)
     {
         public string Title = title, Value = value;
         public int Limit = limit, Scroll, Caret = value.Length;
-        public bool Multiline = multiline, Replace = true, ScrollToEnd;
+        public bool Multiline = multiline, AllowEmpty = allowEmpty || multiline, Replace = true, ScrollToEnd;
         public Action<string> Apply = apply;
     }
     NpcData? DialogueNpc => document.Map.Npcs.FirstOrDefault(n => n.Id == dialogueNpcId);
-    DialogueNode? DialogueNode => DialogueNpc?.Dialogue.Nodes.FirstOrDefault(n => n.Id == dialogueNodeId);
+    DialogueNode? DialogueNode => EditedDialogue?.Nodes.FirstOrDefault(n => n.Id == dialogueNodeId);
     static Color NodeColor(DialogueKind kind) => kind switch
     {
         DialogueKind.Start => Accent,
@@ -112,9 +112,9 @@ sealed partial class EditorApp
     }
     void OpenDialogue(NpcData npc)
     {
-        dialogueNpcId = npc.Id; dialogueNodeId = npc.Dialogue.StartId;
-        replyLinkId = null;
-        treePan = new(20, 20); gesture = dragging = dragArmed = false;
+        dialogueNpcId = npc.Id;
+        SelectDialogue(npc.Dialogue);
+        gesture = dragging = dragArmed = false;
     }
     Rectangle TreeArea => new(32, 112, GetScreenWidth() - 380, GetScreenHeight() - 174);
     void UpdateDialogueEditor()
@@ -130,8 +130,8 @@ sealed partial class EditorApp
         if (ctrl && IsKeyPressed(KeyboardKey.S)) Save();
         if (ctrl && IsKeyPressed(KeyboardKey.Z)) { replyLinkId = null; Undo(); }
         if (ctrl && IsKeyPressed(KeyboardKey.Y)) { replyLinkId = null; Redo(); }
-        if (DialogueNpc == null) { dialogueNpcId = null; return; }
-        if (DialogueNode == null) dialogueNodeId = DialogueNpc.Dialogue.StartId;
+        if (EditedDialogue is not { } tree) { dialogueNpcId = null; return; }
+        if (DialogueNode == null) dialogueNodeId = tree.StartId;
         if (CheckCollisionPointRec(GetMousePosition(), TreeArea))
         {
             float wheel = GetMouseWheelMove();
@@ -155,15 +155,16 @@ sealed partial class EditorApp
         DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), new Color(0, 0, 0, 210));
         DrawRectangle(16, 16, GetScreenWidth() - 32, GetScreenHeight() - 32, Panel);
         Label("DIALOGUE TREE / " + npc.Name, 32, 34, 22, Accent, GetScreenWidth() - 420);
-        Label(replyLinkId != null ? "Click an NPC line to redirect this reply. Escape cancels." :
-            "NPC can continue with NPC Reply or offer Player Reply options. Dashed arrows redirect.", 32, 74, 14, replyLinkId != null ? Accent : Muted);
+        if (replyLinkId != null) Label("Click an NPC line to redirect this reply. Escape cancels.", 32, 74, 14, Accent);
+        else DrawDialogueVariants(npc, enabled);
         if (Button("Save", GetScreenWidth() - 320, 32, 80, false, enabled, true)) Save();
-        if (Button("Close", GetScreenWidth() - 220, 32, 80, false, enabled, true)) dialogueNpcId = replyLinkId = null;
+        if (Button("Close", GetScreenWidth() - 220, 32, 80, false, enabled, true)) { dialogueNpcId = replyLinkId = null; return; }
         if (Button("Home", GetScreenWidth() - 120, 32, 80, false, enabled, true)) treePan = new(20, 20);
         DrawRectangleRec(TreeArea, Background);
-        var rects = LayoutTree(npc.Dialogue, out var branches);
+        var tree = EditedDialogue!;
+        var rects = LayoutTree(tree, out var branches);
         BeginScissorMode((int)TreeArea.X, (int)TreeArea.Y, (int)TreeArea.Width, (int)TreeArea.Height);
-        foreach (var node in npc.Dialogue.Nodes)
+        foreach (var node in tree.Nodes)
         {
             var from = rects[node.Id];
             foreach (string child in node.Next)
@@ -175,7 +176,7 @@ sealed partial class EditorApp
             }
         }
         string? clicked = null;
-        foreach (var node in npc.Dialogue.Nodes)
+        foreach (var node in tree.Nodes)
         {
             var rect = rects[node.Id];
             bool selected = node.Id == dialogueNodeId;
@@ -193,9 +194,9 @@ sealed partial class EditorApp
         if (clicked != null)
         {
             if (replyLinkId == null) dialogueNodeId = clicked;
-            else if (npc.Dialogue.Node(clicked).Kind == DialogueKind.Npc)
+            else if (tree.Node(clicked).Kind == DialogueKind.Npc)
             {
-                document.Checkpoint(); npc.Dialogue.SetReplyTarget(replyLinkId, clicked);
+                document.Checkpoint(); tree.SetReplyTarget(replyLinkId, clicked);
                 dialogueNodeId = replyLinkId; replyLinkId = null;
             }
         }
@@ -215,39 +216,57 @@ sealed partial class EditorApp
             int maxLines = selectedNode.Kind == DialogueKind.Player ? Math.Max(0, (by - 190 - 234) / 19) : 10;
             for (int i = 0; i < Math.Min(Math.Min(10, maxLines), preview.Count); i++) Label(preview[i], x, 234 + i * 19, 15, Text);
         }
-        else Label("Start enters the first NPC line.", x, 192, 14, Muted);
+        else
+        {
+            Label("START CONVERSATION", x, 191, 13, Muted);
+            bool onApproach = npc.StartsDialogueOnApproach;
+            if (Button("Player only (E)", x, 216, 135, !onApproach, enabled, true)) onApproach = false;
+            if (Button("NPC on approach", x + 147, 216, 135, onApproach, enabled, true)) onApproach = true;
+            if (onApproach != npc.StartsDialogueOnApproach)
+            {
+                document.Checkpoint();
+                npc.StartsDialogueOnApproach = onApproach;
+            }
+            if (onApproach) Label("Starts once each time you enter range.", x, 257, 13, Muted, 282);
+            if (Button(tree.Once ? "Jednorazowy: tak" : "Jednorazowy: nie", x, 283, 282, tree.Once, enabled, true))
+            {
+                document.Checkpoint();
+                tree.Once = !tree.Once;
+            }
+            DrawFlagSetting(tree.Condition, "Warunek: zawsze", "Równa się", x, 325, 282, enabled, condition => tree.Condition = condition);
+        }
         if (selectedNode.Kind == DialogueKind.Player)
         {
             Label("REPLY DESTINATION", x, by - 164, 14, Accent);
-            Label(selectedNode.Next.Count == 0 ? "End conversation" : "NPC: " + npc.Dialogue.Node(selectedNode.Next.Single()).Text.Replace('\n', ' ').Replace('\r', ' '),
+            Label(selectedNode.Next.Count == 0 ? "End conversation" : "NPC: " + tree.Node(selectedNode.Next.Single()).Text.Replace('\n', ' ').Replace('\r', ' '),
                 x, by - 140, 14, Text, 282);
             Label("Changing it replaces the next branch.", x, by - 118, 12, Muted);
             if (Button(replyLinkId == null ? "Redirect to NPC" : "Cancel redirect", x, by - 92, 282, replyLinkId != null, enabled, true))
                 replyLinkId = replyLinkId == null ? selectedNode.Id : null;
             if (Button("End after this reply", x, by - 50, 282, false, enabled && replyLinkId == null && selectedNode.Next.Count > 0, true))
-            { document.Checkpoint(); npc.Dialogue.SetReplyTarget(selectedNode.Id, null); }
+            { document.Checkpoint(); tree.SetReplyTarget(selectedNode.Id, null); }
         }
         bool canEdit = enabled && replyLinkId == null;
         if (selectedNode.Kind == DialogueKind.Npc && selectedNode.Next.Count > 0)
-            Label(npc.Dialogue.Node(selectedNode.Next[0]).Kind == DialogueKind.Npc ? "Add Player Reply at the last NPC line." : "NPC Reply goes before these choices.",
+            Label(tree.Node(selectedNode.Next[0]).Kind == DialogueKind.Npc ? "Add Player Reply at the last NPC line." : "NPC Reply goes before these choices.",
                 x, by - 24, 12, Muted, 282);
-        if (Button("+ Player Reply", x, by, 135, true, canEdit && npc.Dialogue.CanAddChild(selectedNode.Id, DialogueKind.Player), true))
+        if (Button("+ Player Reply", x, by, 135, true, canEdit && tree.CanAddChild(selectedNode.Id, DialogueKind.Player), true))
             AddDialogueReply(DialogueKind.Player);
-        if (Button("+ NPC Reply", x + 147, by, 135, true, canEdit && npc.Dialogue.CanAddChild(selectedNode.Id, DialogueKind.Npc), true))
+        if (Button("+ NPC Reply", x + 147, by, 135, true, canEdit && tree.CanAddChild(selectedNode.Id, DialogueKind.Npc), true))
             AddDialogueReply(DialogueKind.Npc);
-        bool canDelete = selectedNode.Id != npc.Dialogue.StartId && !npc.Dialogue.Node(npc.Dialogue.StartId).Next.Contains(selectedNode.Id);
+        bool canDelete = selectedNode.Id != tree.StartId && !tree.Node(tree.StartId).Next.Contains(selectedNode.Id);
         if (Button("Delete branch", x, by + 42, 282, false, canEdit && canDelete, true)) DeleteDialogueBranch();
-        var parent = npc.Dialogue.Nodes.FirstOrDefault(n => n.Next.Contains(selectedNode.Id));
+        var parent = tree.Nodes.FirstOrDefault(n => n.Next.Contains(selectedNode.Id));
         int sibling = parent?.Next.IndexOf(selectedNode.Id) ?? -1;
         if (Button("Reply up", x, by + 84, 135, false, canEdit && sibling > 0, true)) MoveReply(selectedNode.Id, -1);
         if (Button("Reply down", x + 147, by + 84, 135, false, canEdit && parent != null && sibling < parent.Next.Count - 1, true)) MoveReply(selectedNode.Id, 1);
         if (Button("Focus selected node", x, by + 126, 282, false, enabled, true)) FocusDialogueNode();
-        Label($"{npc.Dialogue.Nodes.Count} / {DialogueTree.MaxNodes} nodes", x, by + 170, 13, Muted);
+        Label($"{tree.Nodes.Count} / {DialogueTree.MaxNodes} nodes", x, by + 170, 13, Muted);
     }
     void AddDialogueReply(DialogueKind kind)
     {
-        if (DialogueNpc == null || DialogueNode == null || !DialogueNpc.Dialogue.CanAddChild(DialogueNode.Id, kind)) return;
-        document.Checkpoint(); dialogueNodeId = DialogueNpc.Dialogue.AddChild(DialogueNode.Id, kind).Id;
+        if (EditedDialogue is not { } tree || DialogueNode is not { } node || !tree.CanAddChild(node.Id, kind)) return;
+        document.Checkpoint(); dialogueNodeId = tree.AddChild(node.Id, kind).Id;
         FocusDialogueNode();
     }
     static void DrawDialogueRedirect(Rectangle from, Rectangle to, Color color)
@@ -268,28 +287,28 @@ sealed partial class EditorApp
     }
     void FocusDialogueNode()
     {
-        if (DialogueNpc == null || DialogueNode == null) return;
-        var rect = LayoutTree(DialogueNpc.Dialogue)[dialogueNodeId!];
+        if (EditedDialogue is not { } tree || DialogueNode == null) return;
+        var rect = LayoutTree(tree)[dialogueNodeId!];
         treePan += new Vector2(TreeArea.X + TreeArea.Width / 2 - rect.X - rect.Width / 2,
             TreeArea.Y + TreeArea.Height / 2 - rect.Y - rect.Height / 2);
     }
     void DeleteDialogueBranch()
     {
-        var npc = DialogueNpc; var node = DialogueNode;
-        if (npc == null || node == null || node.Id == npc.Dialogue.StartId || npc.Dialogue.Node(npc.Dialogue.StartId).Next.Contains(node.Id)) return;
-        string parent = npc.Dialogue.Nodes.First(n => n.Next.Contains(node.Id)).Id;
-        document.Checkpoint(); npc.Dialogue.RemoveBranch(node.Id); dialogueNodeId = parent;
+        var tree = EditedDialogue; var node = DialogueNode;
+        if (tree == null || node == null || node.Id == tree.StartId || tree.Node(tree.StartId).Next.Contains(node.Id)) return;
+        string parent = tree.Nodes.First(n => n.Next.Contains(node.Id)).Id;
+        document.Checkpoint(); tree.RemoveBranch(node.Id); dialogueNodeId = parent;
     }
     void MoveReply(string id, int direction)
     {
-        var parent = DialogueNpc!.Dialogue.Nodes.First(n => n.Next.Contains(id));
+        var parent = EditedDialogue!.Nodes.First(n => n.Next.Contains(id));
         int index = parent.Next.IndexOf(id), next = index + direction;
         if (next < 0 || next >= parent.Next.Count) return;
         document.Checkpoint(); (parent.Next[index], parent.Next[next]) = (parent.Next[next], parent.Next[index]);
     }
-    void BeginTextEdit(string title, string value, int limit, bool multiline, Action<string> apply)
+    void BeginTextEdit(string title, string value, int limit, bool multiline, Action<string> apply, bool allowEmpty = false)
     {
-        textEdit = new(title, value, limit, multiline, apply);
+        textEdit = new(title, value, limit, multiline, apply, allowEmpty);
         // Discard characters entered before this field was opened.
         while (GetCharPressed() != 0) { }
     }
@@ -370,7 +389,7 @@ sealed partial class EditorApp
     void ApplyTextEdit()
     {
         var edit = textEdit!;
-        if (!edit.Multiline && string.IsNullOrWhiteSpace(edit.Value)) return;
+        if (!edit.AllowEmpty && string.IsNullOrWhiteSpace(edit.Value)) return;
         edit.Apply(edit.Value); textEdit = null;
     }
     void DrawTextEdit()
@@ -418,7 +437,7 @@ sealed partial class EditorApp
         for (int i = 0; i < lines.Count; i++) Label(lines[i], x + 36, y + 106 + i * 24 - edit.Scroll, 18, edit.Replace ? Accent : Text);
         EndScissorMode();
         Label($"{edit.Value.Length} / {edit.Limit}   |   {(edit.Multiline ? "Ctrl+Enter: apply / Enter: new line" : "Enter: apply")}", x + 24, y + h - 74, 13, Muted);
-        if (Button("Apply", x + 24, y + h - 48, w / 2 - 36, true, pendingAction == null && (edit.Multiline || !string.IsNullOrWhiteSpace(edit.Value)), true)) ApplyTextEdit();
+        if (Button("Apply", x + 24, y + h - 48, w / 2 - 36, true, pendingAction == null && (edit.AllowEmpty || !string.IsNullOrWhiteSpace(edit.Value)), true)) ApplyTextEdit();
         if (Button("Cancel", x + w / 2 + 12, y + h - 48, w / 2 - 36, false, pendingAction == null, true)) textEdit = null;
     }
 }

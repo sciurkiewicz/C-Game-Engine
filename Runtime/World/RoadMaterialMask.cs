@@ -9,10 +9,12 @@ sealed class RoadMaterialMask : IDisposable
     public Vector4 Window { get; private set; }
     MapData? currentMap;
     TerrainBounds currentBounds;
+    byte[] vegetationCoverage = [];
     int revision;
     uint atlasId;
     public int BuildCount { get; private set; }
-    public static Color[] Rasterize(MapData map, Vector2 origin, int width, int height, float scale, IReadOnlyDictionary<string, int> materials)
+    public static Color[] Rasterize(MapData map, Vector2 origin, int width, int height, float scale,
+        IReadOnlyDictionary<string, int> materials, byte[]? vegetation = null)
     {
         var pixels = new Color[width * height];
         foreach (var road in map.Roads)
@@ -34,6 +36,7 @@ sealed class RoadMaterialMask : IDisposable
                     if (distance > padding) continue;
                     byte alpha = (byte)MathF.Round(RoadGeometry.Coverage(distance, road.Width, road.Softness) * 255);
                     int pixel = z * width + x;
+                    if (vegetation != null && road.ClearVegetation) vegetation[pixel] = Math.Max(vegetation[pixel], alpha);
                     // Transparent padding carries the same material ID for bilinear edge samples.
                     if (alpha < pixels[pixel].A) continue;
                     pixels[pixel] = new(material & 255, (material >> 8) & 255, (material >> 16) & 255, alpha);
@@ -42,11 +45,20 @@ sealed class RoadMaterialMask : IDisposable
         }
         return pixels;
     }
+    public bool ClearsVegetationAt(float tileX, float tileZ)
+    {
+        if (vegetationCoverage.Length == 0) return false;
+        int x = (int)MathF.Floor((tileX - Window.X) * Window.Z);
+        int z = (int)MathF.Floor((tileZ - Window.Y) * Window.Z);
+        return (uint)x < (uint)Texture.Width && (uint)z < (uint)Texture.Height &&
+            vegetationCoverage[z * Texture.Width + x] >= 64;
+    }
     public void Update(MapData map, TerrainBounds visible, IReadOnlyDictionary<string, int> materials, uint atlas)
     {
         if (map.Roads.Count == 0)
         {
             Window = Vector4.Zero;
+            vegetationCoverage = [];
             if (Texture.Id == 0)
             {
                 var empty = GenImageColor(1, 1, Color.Blank);
@@ -64,7 +76,8 @@ sealed class RoadMaterialMask : IDisposable
         int width = Math.Max(1, (int)MathF.Ceiling((bounds.MaxX - bounds.MinX) * scale));
         int height = Math.Max(1, (int)MathF.Ceiling((bounds.MaxZ - bounds.MinZ) * scale));
         var origin = new Vector2(bounds.MinX - map.Width / 2f, bounds.MinZ - map.Depth / 2f);
-        var pixels = Rasterize(map, origin, width, height, scale, materials);
+        byte[]? vegetation = map.Roads.Any(road => road.ClearVegetation) ? new byte[width * height] : null;
+        var pixels = Rasterize(map, origin, width, height, scale, materials, vegetation);
         if (Texture.Id != 0 && Texture.Width == width && Texture.Height == height) UpdateTexture(Texture, pixels);
         else
         {
@@ -78,6 +91,7 @@ sealed class RoadMaterialMask : IDisposable
             finally { UnloadImage(image); }
         }
         Window = new(bounds.MinX, bounds.MinZ, scale, 1);
+        vegetationCoverage = vegetation ?? [];
         currentMap = map; currentBounds = bounds; revision = version; atlasId = atlas; BuildCount++;
     }
     public void Dispose() { if (Texture.Id != 0) UnloadTexture(Texture); }

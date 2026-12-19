@@ -4,6 +4,55 @@ using static Raylib_cs.Raylib;
 
 sealed partial class EditorApp
 {
+    int CursorToolbarX => GetScreenWidth() - 564;
+
+    void DrawCursorToolbar()
+    {
+        bool enabled = play == null && !WorldPlacementActive;
+        bool selecting = UsingSelectionCursor && !FragmentToolActive && !WorldPlacementActive;
+        if (Button("Select / Move", CursorToolbarX, 8, 112, selecting, enabled) && !selecting)
+            SetSelectionCursor(true);
+        string toolLabel = tool == EditTool.NPC ? "Place NPC" : "Use tool";
+        if (Button(toolLabel, CursorToolbarX + 118, 8, 108, !selecting, enabled && tool != EditTool.Select) && selectCursor)
+            SetSelectionCursor(false);
+    }
+
+    void SwitchTool(EditTool next)
+    {
+        EndEditorGesture();
+        StopFragmentTool();
+        tool = next;
+        selectCursor = false;
+    }
+
+    void SetSelectionCursor(bool enabled)
+    {
+        EndEditorGesture();
+        StopFragmentTool();
+        selectCursor = enabled && tool != EditTool.Select;
+    }
+
+    void UpdateSelectionCursor(bool ctrl)
+    {
+        if (IsMouseButtonPressed(MouseButton.Left))
+        {
+            var hit = ctrl ? null : renderer.Pick(document.Map, camera.View, MouseRay);
+            if (hit == null) { BeginMarquee(); return; }
+            SelectForDrag(hit);
+            if (MouseTerrainPoint is { } origin)
+            {
+                dragOrigin = origin;
+                dragOffset = document.Map.GroundPosition(hit) - origin;
+            }
+            else dragArmed = false;
+        }
+        if (!dragArmed || !IsMouseButtonDown(MouseButton.Left) || Selection is not { } selected ||
+            MouseTerrainPoint is not { } ground || !document.Map.Contains(ground.X, ground.Z) ||
+            (!dragging && Vector3.Distance(ground, dragOrigin) <= .12f)) return;
+        if (!dragging) { document.Checkpoint(); dragging = true; }
+        MoveSelectionGroup(selected, Snap(ground + dragOffset));
+    }
+
     Vector2? marqueeStart;
     Vector2 marqueeEnd;
     bool marqueeAdditive;

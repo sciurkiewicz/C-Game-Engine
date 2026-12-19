@@ -50,11 +50,12 @@ sealed partial class EditorApp
     IEnumerable<SceneSearchEntry> SceneEntries()
     {
         var map = document.Map;
-        yield return new("player", "Player", "Player start", map.Player.Asset ?? "", map.GroundPosition(map.Player.X, map.Player.Z));
+        yield return new("player", "Player", "Player start", map.Player.Sprite, map.GroundPosition(map.Player.X, map.Player.Z));
         foreach (var entity in map.SceneEntities)
             yield return new(entity.Id, entity is NpcData ? "NPC" : entity is ChestData ? "Chest" : entity is MonsterData ? "Monster" : "Object",
                 EntityName(entity), entity.Asset, map.GroundPosition(entity));
-        foreach (var trigger in map.Triggers) yield return new(trigger.Id, "Trigger", trigger.Name, trigger.Action.ToString(), map.GroundPosition(trigger.X, trigger.Z));
+        foreach (var trigger in map.Triggers) yield return new(trigger.Id, "Trigger", trigger.Name,
+            string.Join(", ", trigger.Steps.Select(step => step.Action)), map.GroundPosition(trigger.X, trigger.Z));
         foreach (var light in map.Lights) yield return new(light.Id, "Light", light.Name, "", map.GroundPosition(light.X, light.Z));
         foreach (var sound in map.Sounds) yield return new(sound.Id, "Sound", sound.Name, sound.Clip, map.GroundPosition(sound.X, sound.Z));
         foreach (var road in map.Roads) yield return new(road.Id, "Road", road.Name, road.Material,
@@ -67,7 +68,7 @@ sealed partial class EditorApp
     void FocusSearchResult(SceneSearchEntry entry)
     {
         sceneSearchOpen = false; sceneSearch.Focused = false;
-        StopFragmentTool();
+        SwitchTool(EditTool.Select);
         selectedIds.Clear(); selectedId = null;
         FocusCamera(entry.Position);
         if (entry.Kind is "Object" or "NPC" or "Chest" or "Monster")
@@ -101,7 +102,13 @@ sealed partial class EditorApp
         if (before != assetSearch.Value) scroll = groundScroll = characterScroll = 0;
         return true;
     }
-    Rectangle AssetSearchBounds => new(16, tool == EditTool.Ground ? 164 : tool is EditTool.Player or EditTool.NPC or EditTool.Monster ? 264 : 176, 218, 30);
+    Rectangle AssetSearchBounds => new(16, tool switch
+    {
+        EditTool.Ground => 164,
+        EditTool.NPC => NpcListBottom + 72,
+        EditTool.Player or EditTool.Monster => 264,
+        _ => 176
+    }, 218, 30);
     void DrawSearchField(SearchInput input, Rectangle rect, string placeholder, bool modal = false)
     {
         bool enabled = play == null && (!ModalOpen || modal);

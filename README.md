@@ -68,7 +68,7 @@ dotnet run --project Runtime -- --map Runtime/Maps/test.json
 
 ## Materiały
 
-Dostarczone 38 grafik jest w `Editor/objects/`. Postać jest tymczasowo niebieskim znacznikiem, a podłoże korzysta z edytowalnych plików PNG w `Editor/terrain/` (`grass.png`, `dirt.png`, `sand.png`, `stone.png`). Własne grafiki postaci umieść w `Editor/characters/`, a tekstury podłoża w `Editor/terrain/` — aplikacje wczytują PNG przy starcie. Po edycji tekstury uruchom ponownie edytor lub Runtime; istniejące mapy od razu skorzystają ze zmienionych plików.
+Grafiki obiektów są w `Editor/objects/`. Domyślny bohater **Courier** ma [szkielet 2D i arkusz PNG](Editor/characters/README.md). Animacje postoju, chodu i biegu działają w grze oraz w **Play / F5**. Własne grafiki postaci umieść w `Editor/characters/`, a tekstury podłoża w `Editor/terrain/` (`grass.png`, `dirt.png`, `sand.png`, `stone.png`). Po zmianie plików uruchom ponownie edytor lub Runtime.
 
 Szczegóły: [obsługa edytora](Editor/README.md), [gra i kamera](Runtime/README.md).
 
@@ -79,6 +79,7 @@ dotnet build
 dotnet run --project Editor -- --editor-test
 dotnet run --project Runtime -- --camera-test
 dotnet run --project Runtime -- --character-test
+dotnet run --project Runtime -- --character-gpu-test
 dotnet run --project Runtime -- --world-test
 dotnet run --project Runtime -- --world-gpu-test
 dotnet run --project Runtime -- --dialogue-test

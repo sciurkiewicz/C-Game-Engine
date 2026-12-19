@@ -15,7 +15,8 @@ sealed partial class EditorApp
     string prefabDirectory = Path.Combine(ProjectPaths.AssetRoot, "prefabs");
     ScenePrefab? activePrefab;
     int worldListScroll;
-    readonly string[] worldPages = ["Environment", "Lights", "Sounds", "Triggers", "Prefabs", "Collision"];
+    readonly string[] worldPages = ["Environment", "Lights", "Sounds", "Triggers", "Prefabs", "Collision", FlagsPage];
+    const int WorldTabWidth = 112;
     Rectangle WorldToolsBounds => new(GetScreenWidth() / 2 - 420, GetScreenHeight() / 2 - 300, 840, 600);
     bool WorldControlsEnabled => textEdit == null && pendingAction == null;
     SceneObject[] SelectionGroup
@@ -29,6 +30,7 @@ sealed partial class EditorApp
     void OpenWorldTools(string page = "Environment")
     {
         worldPage = page; worldSelectedId = null; worldListScroll = 0;
+        triggerEditorId = null;
         EndEditorGesture(); assetSearch.Focused = false;
         if (page == "Prefabs") ReloadPrefabs();
     }
@@ -99,7 +101,7 @@ sealed partial class EditorApp
         Label("WORLD TOOLS", x + 24, y + 20, 23, Accent);
         Label("Changes belong to the map. Ctrl+Z / Ctrl+Y undo and redo.", x + 24, y + 56, 14, Muted);
         for (int i = 0; i < worldPages.Length; i++)
-            if (WorldButton(worldPages[i], x + 24 + i * 132, y + 86, 128, worldPage == worldPages[i]))
+            if (WorldButton(worldPages[i], x + 24 + i * WorldTabWidth, y + 86, WorldTabWidth - 4, worldPage == worldPages[i]))
             { worldPage = worldPages[i]; worldSelectedId = null; worldListScroll = 0; if (worldPage == "Prefabs") ReloadPrefabs(); }
         switch (worldPage)
         {
@@ -109,6 +111,7 @@ sealed partial class EditorApp
             case "Triggers": DrawTriggerTools(x, y); break;
             case "Prefabs": DrawPrefabTools(x, y); break;
             case "Collision": DrawColliderTools(x, y); break;
+            case FlagsPage: DrawFlagTools(x, y); break;
         }
         DrawLine(x + 24, y + 546, x + 816, y + 546, Border);
         if (WorldButton("Undo", x + 24, y + 558, 90, false, document.CanUndo)) Undo();
@@ -200,46 +203,7 @@ sealed partial class EditorApp
         WorldNumber("Depth", trigger.Depth, b, y + 224, .5f, .5f, 256, v => trigger.Depth = v);
         WorldToggle("Once", trigger.Once, a, y + 268, 248, v => trigger.Once = v);
         WorldToggle("Enabled", trigger.Enabled, b, y + 268, 248, v => trigger.Enabled = v);
-        if (WorldButton("Action: " + trigger.Action, a, y + 312, 518))
-        {
-            document.Checkpoint(); trigger.Action = (TriggerAction)(((int)trigger.Action + 1) % Enum.GetValues<TriggerAction>().Length);
-            trigger.DestinationX = trigger.X; trigger.DestinationZ = trigger.Z;
-            trigger.TargetId = trigger.Action == TriggerAction.Dialogue ? document.Map.Npcs.FirstOrDefault()?.Id ?? "" :
-                trigger.Action == TriggerAction.ToggleDoor ? document.Map.SceneEntities.FirstOrDefault(e => e.IsDoor)?.Id ?? "" : "";
-        }
-        if (trigger.Action == TriggerAction.Message)
-            WorldName("Message", trigger.Text, a, y + 366, 518, v => trigger.Text = v, 2000);
-        if (trigger.Action is TriggerAction.Dialogue or TriggerAction.ToggleDoor)
-        {
-            var targets = (trigger.Action == TriggerAction.Dialogue ? document.Map.Npcs.Cast<SceneObject>() : document.Map.SceneEntities.Where(e => e.IsDoor)).ToArray();
-            string name = targets.FirstOrDefault(t => t.Id == trigger.TargetId) is { } target ? EntityName(target) : "Choose a target";
-            if (WorldButton("Target: " + name, a, y + 366, 518, false, targets.Length > 0))
-            { document.Checkpoint(); trigger.TargetId = targets[(Array.FindIndex(targets, t => t.Id == trigger.TargetId) + 1) % targets.Length].Id; }
-            if (targets.Length == 0) Label("Create an NPC / mark an object as a door first.", a, y + 416, 14, Muted);
-        }
-        if (trigger.Action == TriggerAction.SpawnMonster)
-        {
-            if (WorldButton("Template: " + trigger.MonsterTemplate.Name, a, y + 366, 518, false, document.Map.Monsters.Count > 0))
-            {
-                document.Checkpoint(); int index = document.Map.Monsters.FindIndex(m => m.Id == trigger.MonsterTemplate.Id);
-                trigger.MonsterTemplate = ScenePrefab.Clone(document.Map.Monsters[(index + 1) % document.Map.Monsters.Count]);
-            }
-            Label("Without a template: default monster stats.", a, y + 504, 13, Muted);
-        }
-        if (trigger.Action == TriggerAction.ChangeMap) WorldName("Map in Runtime/Maps", trigger.MapFile, a, y + 366, 518, v =>
-        {
-            if (ProjectPaths.ValidAssetId(v) && v.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) trigger.MapFile = v;
-            else status = "Choose a relative JSON file inside Runtime/Maps.";
-        }, 256);
-        if (trigger.Action is TriggerAction.Teleport or TriggerAction.SpawnMonster or TriggerAction.ChangeMap)
-        {
-            float minX = trigger.Action == TriggerAction.ChangeMap ? -1024 : -document.Map.Width / 2f;
-            float maxX = trigger.Action == TriggerAction.ChangeMap ? 1024 : document.Map.Width / 2f - .01f;
-            float minZ = trigger.Action == TriggerAction.ChangeMap ? -1024 : -document.Map.Depth / 2f;
-            float maxZ = trigger.Action == TriggerAction.ChangeMap ? 1024 : document.Map.Depth / 2f - .01f;
-            WorldNumber("Target X", trigger.DestinationX, a, y + 420, .5f, minX, maxX, v => trigger.DestinationX = v);
-            WorldNumber("Target Z", trigger.DestinationZ, b, y + 420, .5f, minZ, maxZ, v => trigger.DestinationZ = v);
-        }
+        DrawTriggerSequence(trigger, a, y);
     }
     void DrawPrefabTools(int x, int y)
     {
@@ -260,7 +224,7 @@ sealed partial class EditorApp
         Label(selected.Name, a, y + 280, 22, Text, 510);
         Label($"{selected.Objects.Count} objects / {selected.Npcs.Count} NPC / {selected.Chests.Count} chests / {selected.Monsters.Count} monsters", a, y + 324, 14, Muted);
         if (WorldButton("Place prefab on map", a, y + 386, 518, true))
-        { activePrefab = ScenePrefab.Clone(selected); tool = EditTool.Place; worldPage = null; status = "Click the map to place " + selected.Name + ". Escape ends placement."; }
+        { activePrefab = ScenePrefab.Clone(selected); SwitchTool(EditTool.Place); worldPage = null; status = "Click the map to place " + selected.Name + ". Escape ends placement."; }
         Label("Each placement has its own IDs and inventories.", a, y + 450, 14, Muted);
     }
     void DrawColliderTools(int x, int y)

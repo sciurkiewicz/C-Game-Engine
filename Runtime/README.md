@@ -70,7 +70,11 @@ Tryb **Ściany → Siatka** zapisuje osobną tablicę `WallCells`: indeksy kratk
 - Enter lub kliknięcie „dalej” — następna kwestia NPC, jeśli NPC mówi kilka kwestii po sobie. Przy ostatniej kwestii bez dalszych opcji kończy rozmowę. Odpowiedź bohatera bez dalszej kwestii kończy rozmowę od razu.
 - Escape — zamknięcie rozmowy lub ekwipunku; poza tym wyjście z gry. Przycisk X także zamyka ekwipunek.
 
-Rozmowa zatrzymuje ruch gracza. Każde nowe zagadanie zaczyna się od Start. Drzewko oraz nazwa, grafika, wysokość i kolizja NPC są ustawiane w edytorze i zapisane w mapie.
+Rozmowa zatrzymuje ruch gracza. NPC z ustawieniem **NPC on approach** zagaduje gracza raz po wejściu w zasięg interakcji. W obu trybach gracz może rozpocząć rozmowę klawiszem **E**. Drzewko, sposób rozpoczęcia rozmowy i właściwości NPC ustawia się w edytorze i zapisuje w mapie.
+
+Gra wybiera pierwszą dostępną rozmowę z listy wariantów NPC według kolejności nadanej w edytorze, a na końcu sprawdza rozmowę domyślną. Warunek porównuje flagę z ustawioną wartością w tym samym typie. Rozmowa jednorazowa zostaje odnotowana po otwarciu, również po zamknięciu klawiszem Escape. **F6 / F9** zapisują i przywracają bieżące flagi oraz wyświetlone rozmowy jednorazowe.
+
+Flagi są wspólne w obrębie zapisu gry. Każda mapa rejestruje swoje flagi przy pierwszym wejściu. Flagi o tej samej nazwie na różnych mapach mają wspólną wartość i wymagają tego samego typu. Wartości początkowe obowiązują, gdy flaga pojawia się po raz pierwszy. Restart bieżącej mapy po śmierci zachowuje flagi i historię rozmów.
 
 Odpowiedź może kierować do wcześniejszej kwestii NPC, np. „Wróć do pytań” ponownie pokazuje główne opcje rozmowy. Kilka odpowiedzi może prowadzić do tego samego NPC. Pętle przechodzą po jednym kroku przy wyborze gracza; Escape nadal zamyka rozmowę. Cele odpowiedzi wybiera się w edytorze przez **Redirect to NPC**.
 
@@ -108,11 +112,13 @@ W JSON tablica `Monsters` zawiera ustawienia i punkty startowe. Aktualne HP oraz
 
 Ustawienia z **World** w edytorze działają również w Runtime. Obiekty zasłaniające gracza płynnie stają się przezroczyste. Oświetlenie obejmuje podłoże, grafiki i wodę; dostępne są kolorowe światła punktowe, miękkie cienie pod obiektami oraz opcjonalny cykl dnia i nocy. Cienie skalują się do szerokości i wysokości wyświetlanej grafiki, dopasowują do nierówności terenu i działają również dla postaci. Włącza je **World → Environment → Contact shadows**. Ogniska i pochodnie automatycznie emitują światło. Na klatkę wybieranych jest do 16 najbliższych świateł.
 
-Dźwięki cichną z odległością, a panorama stereo odpowiada kierunkowi kamery. Ogniska, pochodnie i pobliska woda mają automatyczny ambient; kroki zależą od materiału podłoża. Dostarczone dźwięki są generowanymi placeholderami. Własne WAV/OGG/MP3 umieść w `Editor/audio/` i przypisz do emiterów w **World → Sounds**. Głośność i wyciszenie ustawia **World → Environment**. Brak dostępnego urządzenia audio nie blokuje gry.
+Dźwięki cichną z odległością, a panorama stereo odpowiada kierunkowi kamery. Ogniska, pochodnie i pobliska woda mają automatyczny ambient. Kroki słychać tylko podczas chodzenia, a ich brzmienie zależy od podłoża. Bieg z lewym Shiftem jest bezgłośny. Dostarczone dźwięki są generowanymi placeholderami. Własne WAV/OGG/MP3 umieść w `Editor/audio/` i przypisz do emiterów w **World → Sounds**. Głośność i wyciszenie ustawia **World → Environment**. Brak dostępnego urządzenia audio nie blokuje gry.
 
-Wejście w obszar triggera może wyświetlić wiadomość, rozpocząć rozmowę, otworzyć/zamknąć drzwi, stworzyć potwora, teleportować gracza lub wczytać mapę z `Runtime/Maps/`. Akcja uruchamia się przy wejściu; **Once** ogranicza ją do jednego wykonania. Przejścia przenoszą HP i ekwipunek oraz zachowują stan odwiedzonych światów, do 32 map w zapisie. Rozmowa i otwarty ekwipunek zatrzymują triggery, czas świata oraz walkę.
+Przy wejściu w obszar triggera gra sprawdza warunki flag i wykonuje akcje w ustalonej kolejności. **Once** zapamiętuje wykonanie całej sekwencji. Jeśli któraś akcja się nie powiedzie, gra wycofuje wcześniejsze zmiany tej sekwencji. Przejścia przenoszą HP i ekwipunek oraz zachowują stan do 32 odwiedzonych map.
 
-**F6** atomowo zapisuje postęp w `Runtime/Saves/`, **F9** go przywraca. Zapis obejmuje pozycję i HP gracza, EQ, zawartość i stan otwarcia skrzyń, drzwi, pokonane potwory i pozostałe HP, wykonane triggery oraz porę dnia na odwiedzonych mapach. Plik jest przypisany do ścieżki mapy startowej; błędny zapis nie zastępuje bieżącej sesji. Podgląd edytora ma osobne pliki w `Editor/obj/progress/`. Mapy źródłowe JSON pozostają plikami projektu. Enter po śmierci odtwarza stan początkowy bieżącej mapy.
+NPC wybierają trasy według godziny i priorytetu, omijają przeszkody i czekają w ustalonych punktach. Rozmowa i otwarty ekwipunek wstrzymują ruch NPC, triggery, czas świata oraz walkę.
+
+**F6** zapisuje postęp w `Runtime/Saves/`, a **F9** go przywraca. Zapis obejmuje pozycję i HP gracza, EQ, skrzynie, drzwi, przeciwników, wykonane triggery, porę dnia oraz pozycje i pozostały czas postoju NPC. Plik jest przypisany do ścieżki mapy startowej. Podgląd edytora ma osobne pliki w `Editor/obj/progress/`. Enter po śmierci odtwarza stan początkowy bieżącej mapy.
 
 Kolizje mogą być okręgami, obracanymi prostokątami i wklęsłymi wielokątami. Sprawdzany jest cały odcinek ruchu, co zatrzymuje postacie przed cienkimi ścianami. Te same kształty są używane podczas wyznaczania tras i sprawdzania ciosów. Otwarte drzwi nie blokują ruchu.
 

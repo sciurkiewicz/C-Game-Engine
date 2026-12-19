@@ -91,7 +91,7 @@ static class RoadGeometry
         var hash = new HashCode();
         foreach (var road in roads)
         {
-            hash.Add(road.Material); hash.Add(road.Width); hash.Add(road.Softness); hash.Add(road.Smooth);
+            hash.Add(road.Material); hash.Add(road.Width); hash.Add(road.Softness); hash.Add(road.Smooth); hash.Add(road.ClearVegetation);
             foreach (var point in road.Points) { hash.Add(point.X); hash.Add(point.Z); }
         }
         return hash.ToHashCode();

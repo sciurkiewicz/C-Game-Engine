@@ -14,7 +14,7 @@ dotnet run --project Editor
 | Place / 2 | Wybierz grafikę z biblioteki i kliknij mapę. Kolejne kliknięcia wstawiają kolejne obiekty. |
 | Ground / 3 | Paint maluje materiałem, Roads rysuje drogi przez punkty, a Biomes maluje teren wraz z roślinnością i kamieniami. |
 | Player / 4 | Kliknij mapę, aby ustawić punkt startowy. Możesz wybrać grafikę postaci i jej wysokość. |
-| NPC / 5 | Wybierz PNG postaci lub złoty znacznik i kliknij mapę, aby dodać NPC. Ostatnio dodany NPC pozostaje zaznaczony; przycisk po prawej otwiera jego dialog. |
+| NPC / 5 | Kliknij NPC na liście po lewej, aby przenieść do niego kamerę i otworzyć jego właściwości. Wybierz **Place NPC**, wskaż grafikę i kliknij mapę, aby dodać postać. |
 | Sculpt / 6 | Rzeźbienie pędzlem, stemple terenu oraz erozja wodna i osypywanie zboczy. |
 | Water / 7 | Wypełnij lub opróżnij zbiornik, wykop rzekę pędzlem i namaluj kierunek jej nurtu. |
 | Chest / 8 | Kliknij mapę, aby wstawić skrzynię. Zaznacz ją i wybierz Items, aby przypisać zawartość. |
@@ -23,9 +23,11 @@ dotnet run --project Editor
 
 Obiekty można duplikować, usuwać i skalować. Kolizje są prostymi okręgami wokół podstawy obiektu. Wysokość wpływa na ich promień. Pozycje są domyślnie przyciągane do siatki co 0,5 jednostki; przycisk **Snap** wyłącza przyciąganie.
 
-Każde narzędzie pozostaje aktywne po użyciu. Można stawiać kolejne obiekty, NPC, skrzynie i Monstery bez ponownego wybierania zakładki. Dialog, Items i Stats po prawej edytują ostatnio dodanego aktora, a zamknięcie ich okna wraca do tej samej zakładki. **Select / 1** wybiera się ręcznie, aby przesuwać obiekty lub edytować wszystkie ich właściwości.
+**Select / Move** w górnej belce pozwala zaznaczać i przeciągać obiekty bez zmiany zakładki. Właściwości zaznaczenia pojawiają się po prawej. **Use tool** wznawia działanie bieżącej zakładki, a w zakładce NPC przycisk **Place NPC** wznawia dodawanie postaci. Narzędzia pozostają aktywne po użyciu, więc można stawiać kolejne obiekty, NPC, skrzynie i potwory.
 
 Biblioteka automatycznie odczytuje PNG z `Editor/objects/` oraz podkatalogów. Strzałki nad biblioteką zmieniają kategorię, kółko myszy przewija listę. Przezroczyste marginesy są pomijane podczas wczytywania, bez modyfikowania plików źródłowych.
+
+Na mapie typu **Otwarty świat** materiały trawiaste z **Ground → Paint** pokrywają się kępkami z grafik `grass_1.png`, `grass_2.png` i `grass_3.png`. Trawa omija wodę, strome zbocza i drogi z włączonym **Clear vegetation**. Kępki ze starszych map zachowują swoje miejsca i są częścią tej samej warstwy. W **Play / F5** i Runtime trawa odgina się przy stopach bohatera i podnosi się po jego przejściu.
 
 Pole **Search graphics / Search materials** filtruje bibliotekę po nazwie i ścieżce, bez rozróżniania wielkości liter. Działa także dla grafik postaci i podłoża. Kliknij **x**, aby usunąć filtr. Podczas wpisywania tekstu skróty narzędzi, ruch kamery i F5 są zablokowane; Enter lub Escape kończy wpisywanie.
 
@@ -37,13 +39,13 @@ Nowe obiekty i skrzynie zachowują wspólną skalę **128 pikseli = 1 jednostka 
 
 ## Efekty do wstawiania na mapę
 
-W bibliotece wybierz kategorię **effects**, kliknij kartę efektu i następnie miejsce na mapie. Kolejne kliknięcia dodają niezależne emitery. Dostępne są **Dym**, **Para**, **Gorące powietrze**, **Iskry** i **Świetliki**. Animacja jest widoczna od razu podczas edycji, a także w **Play / F5** i Runtime.
+W bibliotece wybierz kategorię **effects**, kliknij kartę efektu i następnie miejsce na mapie. Kolejne kliknięcia dodają niezależne emitery. Dostępne są **Dym**, **Para**, **Gorące powietrze**, **Iskry**, **Świetliki**, **Bąbelki**, **Spadające liście**, **Magiczny pył** i **Ogień**. Animacja jest widoczna od razu podczas edycji, a także w **Play / F5** i Runtime.
 
 **Select / 1** zaznacza i przesuwa efekt tak jak zwykły obiekt. Pole **Rozmiar efektu** we właściwościach zmienia wielkość emitera. Efekty domyślnie nie mają kolizji. Obsługują zapis mapy, Ctrl+Z / Ctrl+Y, Ctrl+D, usuwanie i kopiowanie fragmentów mapy.
 
-**Gorące powietrze** zniekształca obraz za emiterem, dając falowanie nad rozgrzanym miejscem. Przeszkody przed emiterem zasłaniają zniekształcenie; marker w widoku edycji ułatwia jego znalezienie. Pozostałe efekty pokazują unoszące się cząsteczki. Ręcznie wstawione emitery działają niezależnie od globalnego `Enabled` w [effects.json](../Runtime/Graphics/effects.json). `HeatDistortion` nadal steruje automatycznym falowaniem nad ogniskami i pochodniami.
+**Gorące powietrze** zniekształca obraz za emiterem, dając falowanie nad rozgrzanym miejscem. Przeszkody przed emiterem zasłaniają zniekształcenie; marker w widoku edycji ułatwia jego znalezienie. Pozostałe efekty korzystają z animowanych cząsteczek. Ręcznie wstawione emitery działają niezależnie od globalnego `Enabled` w [effects.json](../Runtime/Graphics/effects.json). `HeatDistortion` nadal steruje automatycznym falowaniem nad ogniskami i pochodniami.
 
-Efekty i ich miniatury są generowane programowo: nie trzeba dodawać plików PNG. Mapa przechowuje je jako obiekty z identyfikatorami `objects/effects/smoke.png`, `steam.png`, `heat_haze.png`, `embers.png` i `fireflies.png` w tym samym katalogu wirtualnych zasobów.
+Efekty i ich miniatury są generowane programowo. Mapa przechowuje emitery jako obiekty z wirtualnymi identyfikatorami w `objects/effects/`.
 
 Test biblioteki, wstawiania, edycji, zapisu i Play:
 
@@ -120,11 +122,13 @@ Przycisk **World** u góry oraz **hamburger → World tools** otwierają panel f
 | **Environment** | Oświetlenie, miękkie cienie pod obiektami, zanikanie przeszkód zasłaniających gracza, docelowa przezroczystość, godzina początkowa, cykl dnia i nocy, długość dnia, dźwięk i głośność. |
 | **Lights** | Dodawanie świateł w środku widoku; pozycja X/Z, wysokość, promień, intensywność, RGB i włączanie. Na klatkę wybieranych jest do 16 najbliższych świateł. Ogniska i pochodnie świecą automatycznie. |
 | **Sounds** | Emitery zapętlonego dźwięku: pozycja, promień, głośność i wybór klipu. **Listen** odtwarza próbkę. WAV/OGG/MP3 z `Editor/audio/` są dostępne obok generowanych placeholderów. Ogniska, pochodnie, woda oraz kroki mają dźwięki automatyczne. |
-| **Triggers** | **Draw area on map**: przeciągnij LMB, aby narysować prostokąt. Ustaw nazwę, rozmiar, Enabled, Once oraz akcję. |
+| **Triggers** | **Draw area on map** rysuje prostokąt. Możesz ustawić warunki flag i kolejność akcji. |
 | **Prefabs** | Zapis grupy zaznaczonych aktorów do `Editor/prefabs/` i wielokrotne wstawianie na mapę. |
 | **Collision** | Wybór obiektu, automatyczny okrąg, własny okrąg, obracany prostokąt lub wielokąt, flagi drzwi i zanikania. |
 
-Akcje triggerów to **Message**, **Dialogue**, **ToggleDoor**, **SpawnMonster**, **Teleport** i **ChangeMap**. Kliknięcie przycisku Action przełącza akcję. Dla rozmowy lub drzwi wybierz Target; obiekt jest drzwiami po zaznaczeniu **Door** w Collision. SpawnMonster używa domyślnych statystyk lub szablonu wybranego spośród potworów mapy. Teleport i spawn mają współrzędne docelowe. ChangeMap wskazuje względny plik JSON z `Runtime/Maps/` i punkt wejścia na docelowej mapie. Zmiana mapy przenosi HP i EQ oraz zachowuje stan odwiedzonych map. Once działa raz w sesji i jest uwzględniane w zapisie postępu; pozostałe obszary wykonują akcję przy ponownym wejściu, nie w każdej klatce.
+W **World → Triggers** przycisk **+ Akcja** dodaje krok, a **W górę / W dół** ustala kolejność. Kliknij **Action**, by wybrać typ. Do dyspozycji są **Message**, **SetFlag**, **ToggleDoor**, **SpawnMonster**, **PlaySound**, **Teleport**, **Dialogue** i **ChangeMap**. Rozmowa lub zmiana mapy może zamknąć sekwencję. Dla rozmowy wybierz NPC, a dla drzwi wskaż obiekt oznaczony jako **Door** w zakładce **Collision**. Spawn korzysta z domyślnych statystyk albo kopiuje wybranego potwora. **PlaySound** odtwarza raz klip z biblioteki dźwięków. Przy przejściu między mapami wybierz względny plik JSON z `Runtime/Maps/` i współrzędne wejścia.
+
+W **Warunki → + Warunek** wybierz flagi i ich wymagane wartości. Gra sprawdza wszystkie warunki w momencie wejścia w obszar. **Once** ogranicza poprawnie wykonaną sekwencję do jednego uruchomienia, także po wczytaniu postępu. Możesz na przykład wymagać flagi pokonania bossa, otworzyć bramę, odtworzyć dźwięk i rozpocząć rozmowę w jednej sekwencji.
 
 **Shift+klik** dodaje lub usuwa aktora z grupy. Przeciąganie zaznaczonego obiektu przesuwa całą grupę; Ctrl+D duplikuje ją, Delete usuwa, a Ctrl+Z cofa operację. W Prefabs wybierz **Save selected group**, nadaj nazwę, następnie **Place prefab on map** i klikaj mapę. Dialogi, statystyki, zawartość skrzyń i kształty kolizji pozostają zachowane, a identyfikatory są nowe. Escape kończy wstawianie.
 
@@ -140,10 +144,10 @@ Teren ma siatki GPU w fragmentach **16 × 16** kafelków. Malowanie aktualizuje 
 
 ## Grafiki postaci i podłoża
 
-- `Editor/characters/` — pojedyncze PNG postaci, najlepiej z przezroczystym tłem. Wybór w narzędziu Player.
+- `Editor/characters/` — pojedyncze PNG postaci lub [arkusze ze szkieletem 2D](characters/README.md). Wybór w narzędziach Player, NPC i Monster.
 - `Editor/terrain/` — kwadratowe, najlepiej powtarzalne PNG podłoża. Wybór w narzędziu Ground.
 
-Po dodaniu materiałów uruchom aplikację ponownie. Na razie grafiki postaci są statyczne: nie ma obsługi arkuszy animacji. Bez grafiki postaci wyświetlany jest niebieski znacznik. Wbudowane materiały podłoża to grass, dirt, sand i stone. Woda ma własne narzędzie Water i zachowuje wybrany materiał dna.
+Po dodaniu materiałów uruchom aplikację ponownie. Gracz bez przypisanej grafiki używa animowanej postaci **Courier**. Opcja **Blue placeholder** przywraca niebieski znacznik. Wbudowane materiały podłoża to grass, dirt, sand i stone. Woda ma własne narzędzie Water i zachowuje wybrany materiał dna.
 
 Wszystkie tekstury w `Editor/terrain/` mają wspólny styl inspirowany **Don’t Starve**: ciemne, poszarpane kontury tuszem, widoczne kreskowanie i przygaszone kolory. Dotyczy to również bazowych materiałów oraz `cobblestone.png`. Podmiana zachowuje nazwy plików i identyfikatory materiałów, więc istniejące mapy otrzymują ten wygląd po ponownym uruchomieniu aplikacji.
 
@@ -257,9 +261,17 @@ Całe pociągnięcie pędzla, wypełnienie lub opróżnienie zbiornika jest jedn
 
 NPC można zaznaczać, przeciągać, skalować, duplikować i usuwać jak obiekty. Jego właściwości zawierają **Name**, **Sprite** oraz **Dialogue**. Sprite przełącza bibliotekę na grafiki postaci; wybór aktualizuje zaznaczonego NPC oraz grafikę następnego NPC. Bez PNG wyświetla się złoty znacznik. Kolizja NPC działa także w podglądzie gry.
 
+**+ Dialogue** dodaje NPC osobną rozmowę. Strzałki przełączają drzewka, a **Priority up / down** zmienia kolejność wariantów. Gra wybiera pierwszą dostępną rozmowę w tej kolejności, a rozmowę domyślną sprawdza na końcu. Jeżeli żadna rozmowa nie jest dostępna, NPC czeka na zmianę warunków.
+
+W węźle **Start** ustaw **Jednorazowy**, aby rozmowa pojawiła się raz w danym przebiegu gry. Liczy się samo otwarcie rozmowy. Pole **Warunek** wybiera flagę, a **Równa się** ustawia wymaganą wartość. Obie opcje można włączyć dla tej samej rozmowy. Zwykła rozmowa ma ustawienia **Jednorazowy: nie** i **Warunek: zawsze**.
+
+W zakładce **Flagi** dodaj zmienną logiczną, liczbową lub tekstową i ustaw jej wartość początkową. **World → Triggers → SetFlag** zmienia wartość po wejściu w obszar. W ustawieniach **Monster → Stats** można przypisać flagę logiczną, która zmieni się na `true` po pokonaniu potwora.
+
+Aby NPC zmienił powitanie po pokonaniu bossa, dodaj flagę `isBossDead` o wartości `false` i przypisz ją bossowi w **Stats**. Dodaj NPC nowe drzewko z warunkiem `isBossDead = true`. Po pokonaniu bossa przy następnym rozpoczęciu rozmowy NPC użyje nowego drzewka. **Jednorazowy** pozwala wyświetlić specjalne powitanie tylko raz.
+
 Przycisk **Dialogue** otwiera graficzne drzewko. Każdy NPC otrzymuje przykładową rozmowę, którą można dowolnie zmienić:
 
-- **Start** wskazuje pierwszą kwestię NPC.
+- **Start** wskazuje pierwszą kwestię i ustawia sposób rozpoczęcia rozmowy. **Player only (E)** czeka na gracza. **NPC on approach** pozwala NPC zagadać raz po wejściu gracza w zasięg interakcji. Klawisz **E** działa w obu trybach.
 - **+ Player Reply** dodaje odpowiedź bohatera do zaznaczonej kwestii NPC. Można dodać wiele opcji.
 - **+ NPC Reply** dodaje następną kwestię NPC. NPC może wypowiedzieć kilka kwestii po sobie. Jeśli zaznaczona kwestia ma już odpowiedzi bohatera, zostają przeniesione za nową kwestię z zachowaniem tekstów, identyfikatorów i dalszych gałęzi. Dodanie NPC Reply do istniejącej sekwencji wstawia nową kwestię przed dotychczasową kontynuacją.
 - Zaznacz odpowiedź bohatera i wybierz **+ NPC Reply**, aby dodać reakcję NPC. Odpowiedzi bohatera dodaje się na końcu sekwencji NPC; przy wcześniejszych kwestiach przycisk Player Reply jest wyłączony.
@@ -271,7 +283,15 @@ Przycisk **Dialogue** otwiera graficzne drzewko. Każdy NPC otrzymuje przykłado
 
 Ctrl+Z / Ctrl+Y cofa i ponawia zmiany drzewa i przekierowań. **Save / Ctrl+S** zapisuje całą mapę wraz z NPC i dialogami. **Close / Escape** wraca do mapy. Dialog może mieć do 256 węzłów, a pojedyncza kwestia do 2000 znaków. Format sprawdza połączenia i osiągalność węzłów. Kwestia NPC prowadzi do jednej kolejnej kwestii NPC albo do listy odpowiedzi bohatera. Pętle są dozwolone: każde przejście wymaga wyboru odpowiedzi lub potwierdzenia kontynuacji przez gracza. Starsze mapy i dotychczasowe drzewka nadal działają.
 
-W **Play / F5** podejdź do NPC i naciśnij E. **Enter / kliknij: dalej** przechodzi do następnej kwestii NPC. Po sekwencji pojawiają się odpowiedzi bohatera, a ostatnią kwestię bez kontynuacji zamyka Enter lub kliknięcie. Podgląd używa tych samych dialogów i sterowania co Runtime. Escape podczas rozmowy zamyka rozmowę; następny Escape kończy podgląd. F5 kończy podgląd również podczas dialogu.
+W **Play / F5** podejdź do NPC. Postać z ustawieniem **NPC on approach** sama rozpocznie rozmowę, a klawisz **E** pozwala zagadać w zasięgu interakcji. **Enter / kliknij: dalej** przechodzi do następnej kwestii NPC. Po sekwencji pojawiają się odpowiedzi bohatera, a ostatnią kwestię bez kontynuacji zamyka Enter lub kliknięcie. Podgląd używa tych samych dialogów i sterowania co Runtime. Escape podczas rozmowy zamyka rozmowę; następny Escape kończy podgląd. F5 kończy podgląd również podczas dialogu.
+
+### Rutyny NPC
+
+Zaznacz NPC i otwórz **Rutyny NPC → + Dodaj rutynę**. Ustaw godziny, prędkość i tryb ruchu. Równe godziny oznaczają całą dobę, a przedział 22–6 obejmuje północ. Gdy godziny kilku rutyn się pokrywają, postać wybiera pierwszą z trasą według kolejności w panelu. Jeśli żadna trasa nie pasuje, NPC wraca na pozycję początkową.
+
+W **Edytuj trasę na mapie** klikaj punkty. **Backspace** usuwa ostatni punkt szkicu, **Enter** zapisuje trasę jako jeden krok cofania, a **Esc** anuluje zmiany. W panelu można wybrać punkt, zmienić jego położenie, kolejność i czas postoju. **Pętla** powtarza trasę, a **Zostań na końcu** zatrzymuje NPC na ostatnim punkcie do zmiany rutyny. Punkty przesuwają się razem z NPC, także podczas duplikowania oraz wstawiania prefabrykatów i fragmentów.
+
+Rutyny działają w **Play / F5** i Runtime. Aby sprawdzić przełączanie godzin na otwartej mapie, włącz **World → Environment → Day / night cycle**. Budynki i jaskinie korzystają ze stałej godziny 0.
 
 ## Itemki, ekwipunek i skrzynie
 

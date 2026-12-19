@@ -8,17 +8,26 @@ static class WorldShadowGpuChecks
     {
         const int size = 512;
         const string narrowId = "objects/checks/narrow-shadow.png", wideId = "objects/checks/wide-shadow.png";
+        const string groundId = "terrain/checks/shadow-ground.png";
         // Invisible art isolates shadow pixels; source dimensions also exercise GPU-downscaled sprites.
         var image = GenImageColor(32, 32, new(0, 0, 0, 0));
         var texture = LoadTextureFromImage(image); UnloadImage(image);
         assets.Sprites.Add(narrowId, new(narrowId, texture, 16, 64));
         assets.Sprites.Add(wideId, new(wideId, texture, 128, 64));
+        // Use the same ground art without procedural tufts obscuring the test's shadow pixels.
+        assets.Terrain.Add(groundId, assets.Terrain["grass"]);
         var target = LoadRenderTexture(size, size);
+        static MapData CreateMap(int side)
+        {
+            var map = MapData.CreateEmpty(side, side);
+            map.Environment.Lighting = false;
+            Array.Fill(map.Tiles, groundId);
+            return map;
+        }
         try
         {
             var renderer = new WorldRenderer(assets);
-            var map = MapData.CreateEmpty(16, 16);
-            map.Environment.Lighting = false;
+            var map = CreateMap(16);
             var view = new Camera3D { Position = new(0, 40, 0), Target = Vector3.Zero, Up = -Vector3.UnitZ, FovY = 16, Projection = CameraProjection.Orthographic };
             var player = new Vector3(-100, 0, -100);
             var item = new SceneObject { Asset = narrowId, Height = 2 };
@@ -84,7 +93,7 @@ static class WorldShadowGpuChecks
             // A ridge and a hollow cross the footprint; a flat decal or a radial fan would clip through them.
             map.SetVertexHeight(9, 8, 2); map.SetVertexHeight(8, 9, -1);
             CheckGround(new(-.75f, -.25f), new(.75f, .25f), new(.5f, .75f), new(-.5f, .5f));
-            map = MapData.CreateEmpty(32, 32); map.Environment.Lighting = false;
+            map = CreateMap(32);
             item = new() { Asset = wideId, Height = 3 }; map.Objects.Add(item);
             foreach (var projection in Enum.GetValues<ViewProjection>())
             {
@@ -93,7 +102,7 @@ static class WorldShadowGpuChecks
                 item.Height = 1; int small = Area(); item.Height = 3;
                 Check(Area() > small * 5, "shadow scales with the sprite in " + projection);
             }
-            map = MapData.CreateEmpty(8, 8); map.Environment.Lighting = false;
+            map = CreateMap(8);
             view = new() { Position = new(0, 40, 0), Target = Vector3.Zero, Up = -Vector3.UnitZ, FovY = 12, Projection = CameraProjection.Orthographic };
             item = new() { Asset = wideId, X = -3.75f, Height = 2 }; map.Objects.Add(item);
             CheckGround(new Vector2(-3.5f, 0));
@@ -101,11 +110,11 @@ static class WorldShadowGpuChecks
             try { Check(Darkening(outsideBefore, outsideAfter, new(-4.25f, 0, 0)) == 0, "shadow stops at the map boundary"); }
             finally { UnloadImage(outsideBefore); UnloadImage(outsideAfter); }
             // Large objects can cast a visible shadow while their feet are outside the visible terrain bounds.
-            map = MapData.CreateEmpty(64, 64); map.Environment.Lighting = false; view.FovY = 16;
+            map = CreateMap(64); view.FovY = 16;
             map.Objects.Add(new() { Asset = wideId, X = 17, Height = 16 });
             CheckGround(new Vector2(7, 0));
             // More vertices than one render batch must retain the shader and blend/depth state.
-            map = MapData.CreateEmpty(128, 128); map.Environment.Lighting = false; view.FovY = 128;
+            map = CreateMap(128); view.FovY = 128;
             map.Objects.Add(new() { Asset = wideId, Height = 64 });
             CheckGround(new(-32, 0), new(32, 0), new(0, -20), new(0, 20));
             Console.WriteLine("Shadow GPU checks passed: sprite proportions/source pixels, scaling, independent colliders, night, player, slopes, both projections, map/viewport edges and render batches.");
@@ -113,6 +122,7 @@ static class WorldShadowGpuChecks
         finally
         {
             UnloadRenderTexture(target);
+            assets.Terrain.Remove(groundId);
             assets.Sprites.Remove(narrowId); assets.Sprites.Remove(wideId); UnloadTexture(texture);
         }
     }

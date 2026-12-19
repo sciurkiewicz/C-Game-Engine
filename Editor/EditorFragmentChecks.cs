@@ -15,12 +15,15 @@ static class EditorFragmentChecks
         map.Objects.Add(new() { Id = "door", Asset = "objects/door.png", X = -6, Z = -4, IsDoor = true, Collider = new() { Kind = ColliderKind.Box, Width = 2, Depth = .5f, Rotation = 30 } });
         map.Objects.Add(new() { Id = "tree", Asset = "objects/vegetation/tree.png", X = -7, Z = -5, Height = 5 });
         map.Objects.Add(new() { Id = "outside", Asset = "objects/rock.png", X = 12, Z = 9 });
-        map.Npcs.Add(new() { Id = "npc", Name = "Strażnik Żółw", X = -5, Z = -3 });
+        map.Npcs.Add(new() { Id = "npc", Name = "Strażnik Żółw", X = -5, Z = -3,
+            Routines = [new() { Points = [new() { X = 2, Z = 1, WaitSeconds = 3 }] }] });
         var chest = new ChestData { Id = "chest", X = -4, Z = -3 }; chest.Contents.Add("sword"); chest.Contents.Add("potion"); map.Chests.Add(chest);
         map.Monsters.Add(new() { Id = "monster", X = -3, Z = -2, MaxHealth = 75, Damage = 12 });
         map.Lights.Add(new() { Id = "light", X = -7, Z = -4, Height = 2.5f });
         map.Sounds.Add(new() { Id = "sound", X = -5, Z = -5, Clip = "water" });
-        map.Triggers.Add(new() { Id = "door-trigger", X = -7, Z = -4, Action = TriggerAction.ToggleDoor, TargetId = "door" });
+        map.Triggers.Add(new() { Id = "door-trigger", X = -7, Z = -4, Action = TriggerAction.ToggleDoor, TargetId = "door",
+            AdditionalActions = [new() { Action = TriggerAction.Teleport, DestinationX = -3, DestinationZ = -2 },
+                new() { Action = TriggerAction.Dialogue, TargetId = "npc" }] });
         map.Triggers.Add(new() { Id = "npc-trigger", X = -5, Z = -5, Action = TriggerAction.Dialogue, TargetId = "npc" });
         map.Triggers.Add(new() { Id = "local-teleport", X = -4, Z = -5, Action = TriggerAction.Teleport, DestinationX = -3, DestinationZ = -2 });
         map.Triggers.Add(new() { Id = "external-teleport", X = -2, Z = -5, Action = TriggerAction.Teleport, DestinationX = 13, DestinationZ = 9 });
@@ -81,6 +84,10 @@ static class EditorFragmentChecks
         Check(copiedDoor.Id != "door" && copiedDoor.X == 4 && copiedDoor.Z == 4 && copiedDoor.Collider?.Rotation == 30, "actors get new IDs, translated positions and preserved colliders");
         Check(map.Triggers.Single(t => t.Id != "door-trigger" && t.Action == TriggerAction.ToggleDoor).TargetId == copiedDoor.Id &&
             map.Triggers.Single(t => t.Id != "npc-trigger" && t.Action == TriggerAction.Dialogue).TargetId == copiedNpc.Id, "pasted triggers refer to pasted doors and NPCs");
+        var pastedActions = map.Triggers.Single(t => t.Id != "door-trigger" && t.Action == TriggerAction.ToggleDoor).AdditionalActions!;
+        Check(pastedActions[0].DestinationX == 7 && pastedActions[0].DestinationZ == 6 && pastedActions[1].TargetId == copiedNpc.Id &&
+            copiedNpc.Routines.Single().Points.Single().WaitSeconds == 3 && copiedNpc.X + copiedNpc.Routines[0].Points[0].X == 7,
+            "pasted trigger sequences and NPC routines follow the destination fragment");
         Check(map.Triggers.Single(t => t.Id != "local-teleport" && t.Action == TriggerAction.Teleport && t.DestinationX != 13).DestinationX == 7 &&
             map.Triggers.Count(t => t.Action == TriggerAction.Teleport && t.DestinationX == 13 && t.DestinationZ == 9) == 2, "local destinations move and external destinations stay fixed");
         Check(map.Triggers.Where(t => t.Action == TriggerAction.ChangeMap).All(t => t.DestinationX == 999 && t.DestinationZ == -600 && t.MapFile == "second.json"), "cross-map entrances never become local destinations");

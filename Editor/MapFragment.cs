@@ -20,6 +20,21 @@ sealed class FragmentTrigger
 {
     public TriggerData Data { get; set; } = new();
     public bool LocalDestination { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? LocalActionDestinations { get; set; }
+
+    public bool IsLocalDestination(int stepIndex) =>
+        stepIndex == 0 ? LocalDestination : LocalActionDestinations?.Contains(stepIndex) == true;
+
+    public bool ValidDestinations(Func<float, float, bool> contains)
+    {
+        var steps = Data.Steps.ToArray();
+        if (steps.Any(step => step == null || !float.IsFinite(step.DestinationX) || !float.IsFinite(step.DestinationZ))) return false;
+        if (LocalActionDestinations is { } indices &&
+            (indices.Any(index => index < 1 || index >= steps.Length) || indices.Distinct().Count() != indices.Count)) return false;
+        return !steps.Where((_, index) => IsLocalDestination(index))
+            .Any(step => !step.HasLocalDestination || !contains(step.DestinationX, step.DestinationZ));
+    }
 }
 
 sealed class MapFragment
@@ -83,7 +98,7 @@ sealed class MapFragment
             for (int z = 0; z <= region.Depth; z++)
             for (int x = 0; x <= region.Width; x++) fragment.Heights[z * (region.Width + 1) + x] = map.VertexHeight(region.X + x, region.Z + z);
         }
-        foreach (var item in map.SceneEntities.Where(e => bounds.Contains(e.X, e.Z)))
+        foreach (var item in map.StoredEntities.Where(e => bounds.Contains(e.X, e.Z)))
         {
             var copy = ScenePrefab.CloneEntity(item); copy.X -= bounds.MinX; copy.Z -= bounds.MinZ;
             if (copy is NpcData npc) fragment.Actors.Npcs.Add(npc);
@@ -102,9 +117,15 @@ sealed class MapFragment
         foreach (var trigger in map.Triggers.Where(t => bounds.Contains(t.X, t.Z)))
         {
             var copy = ScenePrefab.Clone(trigger); copy.X -= bounds.MinX; copy.Z -= bounds.MinZ;
-            bool local = trigger.Action is TriggerAction.Teleport or TriggerAction.SpawnMonster && bounds.Contains(trigger.DestinationX, trigger.DestinationZ);
-            if (local) { copy.DestinationX -= bounds.MinX; copy.DestinationZ -= bounds.MinZ; }
-            fragment.Triggers.Add(new() { Data = copy, LocalDestination = local });
+            var entry = new FragmentTrigger { Data = copy };
+            foreach (var (step, index) in copy.Steps.Select((step, index) => (step, index)))
+            {
+                if (!step.HasLocalDestination || !bounds.Contains(step.DestinationX, step.DestinationZ)) continue;
+                step.DestinationX -= bounds.MinX; step.DestinationZ -= bounds.MinZ;
+                if (index == 0) entry.LocalDestination = true;
+                else (entry.LocalActionDestinations ??= []).Add(index);
+            }
+            fragment.Triggers.Add(entry);
         }
         fragment.Validate(); return fragment;
     }
@@ -123,8 +144,7 @@ sealed class MapFragment
             Actors.Entities.Any(e => e == null || !Contains(e.X, e.Z)) || Roads == null || Roads.Count > 128 || Roads.Any(r => r == null) ||
             Roads.Select(r => r.Id).Distinct().Count() != Roads.Count || Lights == null || Lights.Count > 256 || Lights.Any(l => l == null || !Contains(l.X, l.Z)) ||
             Sounds == null || Sounds.Count > 256 || Sounds.Any(s => s == null || !Contains(s.X, s.Z)) || Triggers == null || Triggers.Count > 1000 ||
-            Triggers.Any(t => t?.Data == null || !Contains(t.Data.X, t.Data.Z) || !float.IsFinite(t.Data.DestinationX) || !float.IsFinite(t.Data.DestinationZ) ||
-                (t.LocalDestination && (t.Data.Action is not (TriggerAction.Teleport or TriggerAction.SpawnMonster) || !Contains(t.Data.DestinationX, t.Data.DestinationZ)))))
+            Triggers.Any(t => t?.Data == null || !Contains(t.Data.X, t.Data.Z) || !t.ValidDestinations(Contains)))
             throw new InvalidDataException("Invalid map fragment dimensions, terrain or contents.");
         foreach (var road in Roads) road.Validate(Contains);
         if (Walls == null || Walls.Count > WallData.Limit || Walls.Any(w => w == null) || Walls.Select(w => w.Id).Distinct().Count() != Walls.Count)
@@ -136,11 +156,15 @@ sealed class MapFragment
         // Validate nested actor, inventory, dialogue and world-feature data in a tiny map.
         var test = MapData.CreateEmpty(4, 4); var actors = ScenePrefab.Clone(Actors);
         test.Objects = actors.Objects; test.Npcs = actors.Npcs; test.Chests = actors.Chests; test.Monsters = actors.Monsters;
-        foreach (var entity in test.SceneEntities) entity.X = entity.Z = 0;
+        foreach (var entity in test.StoredEntities) entity.X = entity.Z = 0;
         test.Lights = ScenePrefab.Clone(Lights); foreach (var light in test.Lights) light.X = light.Z = 0;
         test.Sounds = ScenePrefab.Clone(Sounds); foreach (var sound in test.Sounds) sound.X = sound.Z = 0;
         test.Triggers = Triggers.Select(t => ScenePrefab.Clone(t.Data)).ToList();
-        foreach (var trigger in test.Triggers) trigger.X = trigger.Z = trigger.DestinationX = trigger.DestinationZ = 0;
+        foreach (var trigger in test.Triggers)
+        {
+            trigger.X = trigger.Z = 0;
+            foreach (var step in trigger.Steps) step.DestinationX = step.DestinationZ = 0;
+        }
         test.Validate();
         MinimumHeight = Heights.Length == 0 ? 0 : Heights.Min(); MaximumHeight = Heights.Length == 0 ? 0 : Heights.Max();
         HasWater = WaterCells.Length > 0 ? WaterCells.Any(mask => mask != 0) : Tiles.Contains("water");

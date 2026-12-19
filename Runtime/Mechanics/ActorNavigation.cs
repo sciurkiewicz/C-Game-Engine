@@ -1,8 +1,8 @@
 using System.Numerics;
 
-static class MonsterNavigation
+static class ActorNavigation
 {
-    public static bool CanTraverse(MapData map, MonsterData actor, Vector3 from, Vector3 to)
+    public static bool CanTraverse(MapData map, SceneObject actor, Vector3 from, Vector3 to)
     {
         int samples = Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(new(from.X, from.Z), new(to.X, to.Z)) / .15f));
         var previous = from;
@@ -17,7 +17,7 @@ static class MonsterNavigation
     }
 
     // Only plan after a blocked move. The bounded search avoids scanning a 2048 x 2048 map.
-    public static List<Vector3> FindRoute(MapData map, MonsterData actor, Vector3 from, Vector3 target)
+    public static List<Vector3> FindRoute(MapData map, SceneObject actor, Vector3 from, Vector3 target)
     {
         (int X, int Z) Cell(Vector3 p) => ((int)MathF.Floor(p.X + map.Width / 2f), (int)MathF.Floor(p.Z + map.Depth / 2f));
         Vector3 Center((int X, int Z) cell) => map.GroundPosition(cell.X - map.Width / 2f + .5f, cell.Z - map.Depth / 2f + .5f);

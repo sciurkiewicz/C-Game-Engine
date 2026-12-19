@@ -2,7 +2,7 @@ using System.Numerics;
 using Raylib_cs;
 using static Raylib_cs.Raylib;
 
-enum EditTool { Select, Place, Ground, Player, NPC, Sculpt, Water, Chest, Monster, Walls }
+enum EditTool { Select, Place, Ground, Player, NPC, Sculpt, Water, Chest, Monster, Walls, Flags }
 
 sealed partial class EditorApp : IDisposable
 {
@@ -21,6 +21,7 @@ sealed partial class EditorApp : IDisposable
     RenderTexture2D canvas;
     Vector3 focus;
     EditTool tool = EditTool.Select;
+    bool selectCursor;
     string? selectedId;
     string chosenAsset = "", chosenTerrain = "grass";
     string? chosenCharacter;
@@ -45,7 +46,8 @@ sealed partial class EditorApp : IDisposable
         Card = new(33, 44, 57, 255), Border = new(49, 64, 79, 255), Text = new(222, 233, 239, 255),
         Muted = new(140, 160, 176, 255), Accent = new(104, 217, 175, 255);
     SceneObject? Selection => document.Map.SceneEntities.FirstOrDefault(o => o.Id == selectedId);
-    bool ModalOpen => pendingAction != null || creatingMap || dialogueNpcId != null || textEdit != null || ItemEditorOpen || monsterSettingsId != null || launchOptions != null || worldPage != null || waterSettingsOpen || launchMenuOpen || menuDismissedThisFrame || sceneSearchOpen || brushSettingsOpen || editorSettingsOpen || recoveryPrompt || recoveryListOpen || roadListOpen || fragmentLibraryOpen || fragmentOptionsOpen;
+    bool UsingSelectionCursor => tool == EditTool.Select || selectCursor;
+    bool ModalOpen => pendingAction != null || creatingMap || dialogueNpcId != null || npcRoutineId != null || textEdit != null || ItemEditorOpen || monsterSettingsId != null || launchOptions != null || worldPage != null || waterSettingsOpen || launchMenuOpen || menuDismissedThisFrame || sceneSearchOpen || brushSettingsOpen || editorSettingsOpen || recoveryPrompt || recoveryListOpen || roadListOpen || fragmentLibraryOpen || fragmentOptionsOpen;
 
     public EditorApp(string mapPath, bool testing = false)
     {
@@ -64,7 +66,8 @@ sealed partial class EditorApp : IDisposable
             status = "Map could not be loaded: " + ex.Message;
         }
         document = new(map, loaded);
-        var first = assets.Sprites.Values.FirstOrDefault(a => a.Id.Contains("/trees/")) ?? assets.Sprites.Values.FirstOrDefault();
+        var first = assets.Sprites.Values.FirstOrDefault(a => a.Id.Contains("/trees/")) ??
+            assets.Sprites.Values.FirstOrDefault(a => !GroundGrass.IsTexture(a.Id));
         if (first != null) Choose(first);
         tool = EditTool.Select;
         chosenCharacter = map.Player.Asset;
@@ -73,7 +76,7 @@ sealed partial class EditorApp : IDisposable
         int missing = map.Objects.Count(o => !assets.Sprites.ContainsKey(o.Asset)) + map.Chests.Count(c => !assets.Sprites.ContainsKey(c.Asset)) + map.Tiles.Distinct().Count(t => !assets.Terrain.ContainsKey(t)) + map.Roads.Count(r => !assets.Terrain.ContainsKey(r.Material)) +
             map.Npcs.Count(n => n.Asset != "" && !assets.Sprites.ContainsKey(n.Asset)) +
             map.Monsters.Count(m => m.Asset != "" && !assets.Sprites.ContainsKey(m.Asset)) +
-            (map.Player.Asset != null && !assets.Sprites.ContainsKey(map.Player.Asset) ? 1 : 0);
+            (map.Player.Sprite != "" && !assets.Sprites.ContainsKey(map.Player.Sprite) ? 1 : 0);
         if (missing > 0) status = $"Missing assets: {missing}. Placeholders are shown; original references are preserved.";
         if (assets.Warnings.Count > 0) status = $"Could not load {assets.Warnings.Count} images. Other assets are available.";
         InitializeEditorPreferences(testing);
@@ -142,6 +145,7 @@ sealed partial class EditorApp : IDisposable
         if (ItemEditorOpen) { UpdateItemEditor(); return; }
         if (monsterSettingsId != null) { UpdateMonsterSettings(); return; }
         if (dialogueNpcId != null) { UpdateDialogueEditor(); return; }
+        if (npcRoutineId != null && npcRouteDraft == null) { UpdateNpcRoutineEditor(); return; }
         if (play == null && WorldPlacementActive) { UpdateWorldPlacement(dt); return; }
         if (play == null && UpdateAssetSearch()) return;
         if (IsKeyPressed(KeyboardKey.F5)) TogglePlay();
@@ -163,30 +167,30 @@ sealed partial class EditorApp : IDisposable
         if (ModalOpen) return;
         if (ctrl && IsKeyPressed(KeyboardKey.Z)) Undo();
         if (ctrl && IsKeyPressed(KeyboardKey.Y)) Redo();
-        if (WallShortcuts(ctrl)) return;
+        if (!selectCursor && WallShortcuts(ctrl)) return;
         if (ctrl && IsKeyPressed(KeyboardKey.D)) Duplicate();
         if (IsKeyPressed(KeyboardKey.Delete)) Delete();
-        if (IsKeyPressed(KeyboardKey.One)) { StopFragmentTool(); tool = EditTool.Select; }
-        if (IsKeyPressed(KeyboardKey.Two)) tool = EditTool.Place;
-        if (IsKeyPressed(KeyboardKey.Three)) tool = EditTool.Ground;
-        if (IsKeyPressed(KeyboardKey.Four)) tool = EditTool.Player;
-        if (IsKeyPressed(KeyboardKey.Five)) tool = EditTool.NPC;
-        if (IsKeyPressed(KeyboardKey.Six)) tool = EditTool.Sculpt;
-        if (IsKeyPressed(KeyboardKey.Seven)) tool = EditTool.Water;
-        if (IsKeyPressed(KeyboardKey.Eight)) tool = EditTool.Chest;
-        if (IsKeyPressed(KeyboardKey.Nine)) tool = EditTool.Monster;
+        if (IsKeyPressed(KeyboardKey.One)) SwitchTool(EditTool.Select);
+        if (IsKeyPressed(KeyboardKey.Two)) SwitchTool(EditTool.Place);
+        if (IsKeyPressed(KeyboardKey.Three)) SwitchTool(EditTool.Ground);
+        if (IsKeyPressed(KeyboardKey.Four)) SwitchTool(EditTool.Player);
+        if (IsKeyPressed(KeyboardKey.Five)) SwitchTool(EditTool.NPC);
+        if (IsKeyPressed(KeyboardKey.Six)) SwitchTool(EditTool.Sculpt);
+        if (IsKeyPressed(KeyboardKey.Seven)) SwitchTool(EditTool.Water);
+        if (IsKeyPressed(KeyboardKey.Eight)) SwitchTool(EditTool.Chest);
+        if (IsKeyPressed(KeyboardKey.Nine)) SwitchTool(EditTool.Monster);
         if (IsKeyPressed(KeyboardKey.Zero)) OpenWallTool();
         if (IsKeyPressed(KeyboardKey.G)) grid = !grid;
         if (IsKeyPressed(KeyboardKey.M)) ToggleMinimap();
         if (IsKeyPressed(KeyboardKey.V)) CycleEditorView();
         if (IsKeyPressed(KeyboardKey.F)) { focus = Selection is { } item ? document.Map.GroundPosition(item) : document.Map.GroundPosition(document.Map.Player.X, document.Map.Player.Z); camera.Snap(focus); }
-        if (RoadShortcuts()) return;
-        if (IsKeyPressed(KeyboardKey.Escape)) { tool = EditTool.Select; selectedId = null; selectedIds.Clear(); activePrefab = null; }
+        if (!selectCursor && RoadShortcuts()) return;
+        if (IsKeyPressed(KeyboardKey.Escape)) { SwitchTool(EditTool.Select); selectedId = null; selectedIds.Clear(); activePrefab = null; }
         if (UpdateMinimapInput()) return;
         if (UpdateEditorCamera(dt, ctrl))
         { EndWaterFlowStroke(); EndRiverStroke(); document.EndSculptStroke(); EndGridWallStroke(); gesture = dragging = dragArmed = false; marqueeStart = null; fragmentDragStart = null; return; }
         if (UpdateFragmentTool()) return;
-        if (UpdateWallTool()) return;
+        if (!selectCursor && UpdateWallTool()) return;
         if (UpdateMarquee()) return;
         if (!IsMouseButtonDown(MouseButton.Left))
         {
@@ -194,32 +198,15 @@ sealed partial class EditorApp : IDisposable
             gesture = false; dragging = false; dragArmed = false; roadDraggedPoint = -1;
         }
         if (!InViewport) return;
+        if (UsingSelectionCursor) { UpdateSelectionCursor(ctrl); return; }
         if(tool==EditTool.Water&&waterFlowBrush) { UpdateWaterFlowBrush();return; }
         if(tool==EditTool.Water&&riverBrush) { UpdateRiverBrush();return; }
         var ground = MouseTerrainPoint;
-        if (IsMouseButtonPressed(MouseButton.Left) && tool == EditTool.Select)
-        {
-            var hit = renderer.Pick(document.Map, camera.View, MouseRay);
-            if (hit == null || ctrl) { BeginMarquee(); return; }
-            SelectForDrag(hit);
-            if (hit != null && ground.HasValue)
-            {
-                dragOrigin = ground.Value;
-                dragOffset = document.Map.GroundPosition(hit) - ground.Value;
-            }
-        }
         if (!ground.HasValue || !document.Map.Contains(ground.Value.X, ground.Value.Z)) return;
         if (UpdateLandscapeTools(ground.Value)) return;
         Vector3 point = Snap(ground.Value);
         if (PlaceActivePrefab(point)) return;
         if (UpdateObjectBrush(ground.Value)) return;
-        if (tool == EditTool.Select && dragArmed && IsMouseButtonDown(MouseButton.Left) && Selection is { } selected &&
-            (dragging || Vector3.Distance(ground.Value, dragOrigin) > .12f))
-        {
-            if (!dragging) { document.Checkpoint(); dragging = true; }
-            point = Snap(ground.Value + dragOffset);
-            MoveSelectionGroup(selected, point);
-        }
         if (tool == EditTool.Place && IsMouseButtonPressed(MouseButton.Left) && chosenAsset.Length > 0)
         {
             if (document.Map.Objects.Count >= 10000) { status = "Object limit reached (10000)."; return; }
@@ -236,7 +223,8 @@ sealed partial class EditorApp : IDisposable
         if (tool == EditTool.NPC && IsMouseButtonPressed(MouseButton.Left))
         {
             selectedId = document.PlaceNpc(chosenNpcCharacter, point).Id;
-            status = "NPC placed. Click to place another; Select (1) opens its properties.";
+            selectedIds.Clear();
+            status = "NPC placed. Select / Move switches to editing.";
         }
         if (tool == EditTool.Chest && IsMouseButtonPressed(MouseButton.Left))
         {
@@ -305,21 +293,20 @@ sealed partial class EditorApp : IDisposable
             DrawWorldGizmos(view);
             foreach (var emitter in document.Map.Objects.Where(o => o.Asset == WorldEffectCatalog.HeatHazeId))
                 renderer.DrawEffectPreview(view,emitter.Asset,document.Map.GroundPosition(emitter),emitter.Height,(float)(GetTime()%3600),60);
-            DrawRoadPreview();
-            DrawWallDraft(view);
+            if (!UsingSelectionCursor) { DrawRoadPreview(); DrawWallDraft(view); }
             DrawFragmentPreview(view);
             DrawWaterFlowOverlay();
             foreach (var selected in SelectionGroup)
                 renderer.DrawOutline(view, selected, Accent, document.Map);
             DrawCubeWires(document.Map.GroundPosition(document.Map.Player.X, document.Map.Player.Z) + new Vector3(0, .05f, 0), .8f, .1f, .8f, new Color(80, 183, 255, 255));
-            if (InViewport && !ModalOpen && MouseTerrainPoint is { } ground && document.Map.Contains(ground.X, ground.Z))
+            if (!UsingSelectionCursor && InViewport && !ModalOpen && MouseTerrainPoint is { } ground && document.Map.Contains(ground.X, ground.Z))
             {
                 var point = Snap(ground);
                 if (tool == EditTool.Place && objectBrush && activePrefab == null) renderer.DrawBrush(document.Map, ground, scatterRadius, Accent, false);
                 if (tool == EditTool.Place && !objectBrush && activePrefab == null && chosenAsset.Length > 0)
                     renderer.DrawSprite(view, chosenAsset, point, placeHeight, Accent, 130);
                 if (tool == EditTool.Player)
-                    renderer.DrawSprite(view, chosenCharacter ?? "", point, document.Map.Player.Height, new Color(80, 183, 255, 130), 130);
+                    renderer.DrawSprite(view, chosenCharacter ?? PlayerStart.DefaultAsset, point, document.Map.Player.Height, new Color(80, 183, 255, 130), 130);
                 if (tool == EditTool.NPC)
                     renderer.DrawSprite(view, chosenNpcCharacter ?? "", point, 1.6f, new Color(244, 192, 96, 130), 130);
                 if (tool == EditTool.Chest)
@@ -364,13 +351,14 @@ sealed partial class EditorApp : IDisposable
         DrawMinimap();
         DrawRectangle(0, GetScreenHeight() - Bottom, GetScreenWidth(), Bottom, Panel);
         Label(status, 16, GetScreenHeight() - 22, 13, Muted, GetScreenWidth() - 440);
-        Label($"{document.Map.Objects.Count} obj / {document.Map.Npcs.Count} NPC / {document.Map.Chests.Count} chest / {document.Map.Monsters.Count} monster | {document.Map.Width} x {document.Map.Depth}", GetScreenWidth() - 422, GetScreenHeight() - 22, 12, Accent);
+        Label($"{document.Map.Objects.Count(o => !GroundGrass.IsLegacyPatch(o))} obj / {document.Map.Npcs.Count} NPC / {document.Map.Chests.Count} chest / {document.Map.Monsters.Count} monster | {document.Map.Width} x {document.Map.Depth}", GetScreenWidth() - 422, GetScreenHeight() - 22, 12, Accent);
         DrawRectangle(Left + 12, Top + 12, 154, 25, new Color(17, 23, 31, 220));
         Label(play != null ? "PLAYTEST  /  F5 to stop" : camera.IsFree ? "FREE CAMERA / V" : camera.Projection == ViewProjection.Isometric ? "ISOMETRIC  /  2.5D" : "PERSPECTIVE  /  2.5D", Left + 20, Top + 19, 12, play != null ? Accent : Text);
         if (play != null && pendingAction == null) { combatUi.Draw(play, viewport); dialogueUi.Draw(play, viewport); inventoryUi.Draw(play, viewport); }
         if (monsterSettingsId != null) DrawMonsterSettings();
         if (ItemEditorOpen) DrawItemEditor();
         if (dialogueNpcId != null) DrawDialogueEditor();
+        if (npcRoutineId != null && npcRouteDraft == null) DrawNpcRoutineEditor();
         if (creatingMap) DrawNewMap();
         if (worldPage != null) DrawWorldTools();
         if (waterSettingsOpen) DrawWaterSettings();
@@ -385,7 +373,7 @@ sealed partial class EditorApp : IDisposable
         if (recoveryPrompt || recoveryListOpen) DrawRecovery();
         if (launchMenuOpen) DrawLaunchMenu();
         if (pendingAction != null) DrawConfirmation();
-        if (ModalOpen) EndCameraLook();
+        if (ModalOpen && npcRouteDraft == null) EndCameraLook();
         EndDrawing();
     }
     void DrawHeader()
@@ -394,7 +382,8 @@ sealed partial class EditorApp : IDisposable
         Label("WILDWOOD", 18, 15, 19, Accent);
         Label("MAP EDITOR", 152, 18, 12, Muted);
         if (Button("+ New map", Left + 14, 8, 112, true, play == null)) Request("new");
-        Label(Path.GetFileName(mapPath) + (document.Dirty ? "  /  unsaved" : "  /  saved"), Left + 138, 17, 14, Text, GetScreenWidth() - Left - 486);
+        Label(Path.GetFileName(mapPath) + (document.Dirty ? "  /  unsaved" : "  /  saved"), Left + 138, 17, 14, Text, GetScreenWidth() - Left - 712);
+        DrawCursorToolbar();
         if (Button("World", GetScreenWidth() - 330, 8, 84, false, play == null)) OpenWorldTools();
         if (Button(camera.IsFree ? "View: Free camera" : camera.Projection == ViewProjection.Isometric ? "View: Isometric" : "View: Perspective",
             GetScreenWidth() - 236, 8, 172, false, play == null))
@@ -403,9 +392,13 @@ sealed partial class EditorApp : IDisposable
         int x = 16, width = ToolbarToolWidth;
         foreach (var t in Enum.GetValues<EditTool>())
         {
-            string title = t == EditTool.Walls ? "0 Ściany" : $"{(int)t + 1}  {t}";
-            if (Button(title, x, 46, width, tool == t, play == null))
-            { if (t == EditTool.Walls) OpenWallTool(); else { EndEditorGesture(); StopFragmentTool(); tool = t; activePrefab = null; } }
+            string title = t switch { EditTool.Walls => "0 Ściany", EditTool.Flags => FlagsPage, _ => $"{(int)t + 1}  {t}" };
+            if (Button(title, x, 46, width, t == EditTool.Flags ? worldPage == FlagsPage : tool == t, play == null))
+            {
+                if (t == EditTool.Flags) OpenWorldTools(FlagsPage);
+                else if (t == EditTool.Walls) OpenWallTool();
+                else { SwitchTool(t); activePrefab = null; }
+            }
             x += width + 2;
         }
         if (Button("Undo", x + 8, 46, 65, false, play == null && document.CanUndo)) Undo();
@@ -415,13 +408,14 @@ sealed partial class EditorApp : IDisposable
         if (Button(play == null ? "Play  F5" : "Stop  F5", GetScreenWidth() - 128, 46, 110, true)) TogglePlay();
         DrawLine(0, Top - 1, GetScreenWidth(), Top - 1, Border);
     }
-    int ToolbarToolWidth => Math.Min(80, (GetScreenWidth() - 539) / Enum.GetValues<EditTool>().Length - 2);
+    int ToolbarToolWidth => Math.Min(80, (GetScreenWidth() - 477) / Enum.GetValues<EditTool>().Length - 2);
     void DrawPalette()
     {
         DrawRectangle(0, Top, Left, GetScreenHeight() - Top - Bottom, Panel);
         if (DrawFragmentPalette()) return;
         if (tool == EditTool.Walls) { DrawWallPalette(); return; }
-        Label(tool == EditTool.Ground ? "GROUND MATERIALS" : tool == EditTool.Player ? "PLAYER" : tool == EditTool.NPC ? "NPC" : tool == EditTool.Monster ? "MONSTER" : tool == EditTool.Chest ? "CHESTS" : tool == EditTool.Sculpt ? "TERRAFORM" : tool == EditTool.Water ? "3D WATER" : "ASSET LIBRARY", 16, 108, 15, Text);
+        if (tool == EditTool.NPC) { DrawNpcPalette(); return; }
+        Label(tool == EditTool.Ground ? "GROUND MATERIALS" : tool == EditTool.Player ? "PLAYER" : tool == EditTool.Monster ? "MONSTER" : tool == EditTool.Chest ? "CHESTS" : tool == EditTool.Sculpt ? "TERRAFORM" : tool == EditTool.Water ? "3D WATER" : "ASSET LIBRARY", 16, 108, 15, Text);
         if (tool == EditTool.Chest)
         {
             if (assets.Sprites.TryGetValue(ChestData.DefaultAsset, out var chest)) AssetCard(chest.Texture, "Chest", 16, 146, true, false);
@@ -446,28 +440,16 @@ sealed partial class EditorApp : IDisposable
             DrawWaterPalette();
             return;
         }
-        if (tool is EditTool.Player or EditTool.NPC or EditTool.Monster)
+        if (tool is EditTool.Player or EditTool.Monster)
         {
-            bool npc = tool == EditTool.NPC;
             bool monster = tool == EditTool.Monster;
-            string? character = monster ? chosenMonsterCharacter : npc ? chosenNpcCharacter : chosenCharacter;
-            if (Button(monster ? "Red placeholder" : npc ? "Gold placeholder" : "Blue placeholder", 16, 142, 218, character == null, play == null))
-                ChangeActorCharacter(null, tool);
-            Label(monster ? "Click the map to place a monster." : npc ? "Click the map to place an NPC." : "Click the map to set the spawn.", 16, 187, 13, Muted);
+            string? character = monster ? chosenMonsterCharacter : chosenCharacter ?? PlayerStart.DefaultAsset;
+            if (Button(monster ? "Red placeholder" : "Blue placeholder", 16, 142, 218, string.IsNullOrEmpty(character), play == null))
+                ChangeActorCharacter(monster ? null : "", tool);
+            Label(monster ? "Click the map to place a monster." : "Click the map to set the spawn.", 16, 187, 13, Muted);
             Label("Add PNG files to", 16, 212, 13, Muted);
             Label("Editor/characters", 16, 231, 13, Accent);
-            DrawSearchField(assetSearch, AssetSearchBounds, "Search graphics...");
-            var characters = assets.Sprites.Values.Where(s => s.Id.StartsWith("characters/") && SearchInput.Matches(assetSearch.Value, s.Name, s.Id)).ToArray();
-            ScrollPalette(ref characterScroll, 304, characters.Length * 36);
-            int cy = 308 - characterScroll;
-            BeginScissorMode(0, 304, Left, GetScreenHeight() - Bottom - 304);
-            foreach (var sprite in characters)
-            {
-                if (Button(sprite.Name, 16, cy, 218, character == sprite.Id,
-                    play == null && GetMouseY() >= 304 && GetMouseY() < GetScreenHeight() - Bottom)) ChangeActorCharacter(sprite.Id, tool);
-                cy += 36;
-            }
-            EndScissorMode();
+            DrawCharacterGraphics(character, 304);
             return;
         }
         if (tool == EditTool.Ground)
@@ -493,7 +475,8 @@ sealed partial class EditorApp : IDisposable
         Label(categories[category].ToUpperInvariant(), 60, 145, 14, Accent);
         if (Button(">", 206, 136, 28, false, play == null)) { category = (category + 1) % categories.Length; scroll = 0; }
         DrawSearchField(assetSearch, AssetSearchBounds, "Search graphics...");
-        var items = assets.Sprites.Values.Where(s => s.Id.StartsWith("objects/") && (category == 0 || s.Category == categories[category]) && SearchInput.Matches(assetSearch.Value, s.Name, s.Id))
+        var items = assets.Sprites.Values.Where(s => s.Id.StartsWith("objects/") && !GroundGrass.IsTexture(s.Id) &&
+                (category == 0 || s.Category == categories[category]) && SearchInput.Matches(assetSearch.Value, s.Name, s.Id))
             .OrderBy(s => s.Id.Contains("/trees/") ? 0 : 1).ThenBy(s => s.Id).ToArray();
         int available = GetScreenHeight() - Bottom - 216;
         if (GetMouseX() < Left && GetMouseY() > 216 && !ModalOpen)
@@ -529,11 +512,12 @@ sealed partial class EditorApp : IDisposable
             Label("Testing a copy of this map.", x, 374, 13, Muted);
             return;
         }
+        EditTool inspectorTool = UsingSelectionCursor ? EditTool.Select : tool;
         if (FragmentToolActive) DrawFragmentInspector(x);
-        else if (tool == EditTool.Walls) { DrawWallInspector(x); return; }
-        else if (tool == EditTool.Ground && groundMode == GroundMode.Roads) DrawRoadInspector(x);
-        else if (tool == EditTool.Ground && groundMode == GroundMode.Biomes) DrawBiomeInspector(x);
-        else if (tool == EditTool.Ground)
+        else if (inspectorTool == EditTool.Walls) { DrawWallInspector(x); return; }
+        else if (inspectorTool == EditTool.Ground && groundMode == GroundMode.Roads) DrawRoadInspector(x);
+        else if (inspectorTool == EditTool.Ground && groundMode == GroundMode.Biomes) DrawBiomeInspector(x);
+        else if (inspectorTool == EditTool.Ground)
         {
             Label("Material: " + Path.GetFileNameWithoutExtension(chosenTerrain), x, 147, 14, Accent, 225);
             Label("Brush size", x, 185, 13, Muted);
@@ -541,7 +525,7 @@ sealed partial class EditorApp : IDisposable
             Label($"{brushRadius * 2 + 1} x {brushRadius * 2 + 1} tiles", x + 47, 220, 14, Text);
             if (Button("+", x + 184, 210, 34)) brushRadius = Math.Min(3, brushRadius + 1);
         }
-        else if (tool == EditTool.Player)
+        else if (inspectorTool == EditTool.Player)
         {
             Label("Player start", x, 147, 15, Accent);
             Label($"X  {document.Map.Player.X:0.0}     Z  {document.Map.Player.Z:0.0}", x, 180, 14, Text);
@@ -549,8 +533,8 @@ sealed partial class EditorApp : IDisposable
             if (!WorldRenderer.CanWalk(document.Map, document.Map.GroundPosition(document.Map.Player.X, document.Map.Player.Z))) Label("Spawn blocked: object / terrain / water", x, 272, 12, new Color(255, 177, 100, 255));
             if (Button("Starting inventory", x, 304, 218)) OpenItemEditor(null);
         }
-        else if (tool == EditTool.Sculpt && terrainErosion) DrawErosionInspector(x);
-        else if (tool == EditTool.Sculpt)
+        else if (inspectorTool == EditTool.Sculpt && terrainErosion) DrawErosionInspector(x);
+        else if (inspectorTool == EditTool.Sculpt)
         {
             Label(terrainStamp ? "Stamp: " + stampShape : "Mode: " + sculptMode, x, 147, 16, Accent);
             if (terrainStamp)
@@ -569,7 +553,7 @@ sealed partial class EditorApp : IDisposable
             if (MouseTerrainPoint is { } ground) Label($"Elevation: {MapData.SnapElevation(ground.Y):0.00} m", x, 382, 14, Text);
             Label(terrainStamp ? "One click = one undo step." : "Step: 0.25 m / one stroke = undo.", x, 414, 13, Muted);
         }
-        else if (tool == EditTool.Water)
+        else if (inspectorTool == EditTool.Water)
         {
             if(waterFlowBrush)DrawWaterFlowInspector(x);
             else if(riverBrush)DrawRiverInspector(x);
@@ -586,7 +570,7 @@ sealed partial class EditorApp : IDisposable
             Label("Depth comes from the terrain.", x, 428, 13, Muted);
             }
         }
-        else if (tool == EditTool.Place)
+        else if (inspectorTool == EditTool.Place)
         {
             bool placingEffect = activePrefab == null && WorldEffectCatalog.IsEffect(chosenAsset);
             Label(activePrefab?.Name ?? (assets.Sprites.TryGetValue(chosenAsset,out var chosen) ? chosen.Name : Path.GetFileNameWithoutExtension(chosenAsset)), x, 148, 16, Accent, 220);
@@ -603,21 +587,24 @@ sealed partial class EditorApp : IDisposable
             }
             else Label("Click to place. Repeat freely.", x, 350, 13, Muted);
         }
-        else if (tool == EditTool.NPC)
+        else if (inspectorTool == EditTool.NPC)
         {
             Label("Place an NPC", x, 148, 16, Accent);
-            Label("Choose a character on the left.", x, 183, 13, Muted);
-            Label("Click the map, then edit dialogue.", x, 205, 13, Muted);
-            if (Selection is NpcData npc && Button("Edit selected NPC dialogue", x, 245, 218)) OpenDialogue(npc);
+            Label("Click the map to add an NPC.", x, 183, 13, Muted);
+            if (Selection is NpcData npc)
+            {
+                if (Button("Edit selected NPC dialogue", x, 245, 218)) OpenDialogue(npc);
+                if (Button($"Rutyny NPC ({npc.Routines.Count})", x, 281, 218)) OpenNpcRoutineEditor(npc);
+            }
         }
-        else if (tool == EditTool.Chest)
+        else if (inspectorTool == EditTool.Chest)
         {
             Label("Place a chest", x, 148, 16, Accent);
             Label("Click the map, then choose Items.", x, 184, 13, Muted);
             Label("Open it with E in Runtime.", x, 211, 13, Text);
             if (Selection is ChestData chest && Button($"Items ({chest.Contents.Items.Count})", x, 245, 218)) OpenItemEditor(chest);
         }
-        else if (tool == EditTool.Monster)
+        else if (inspectorTool == EditTool.Monster)
         {
             Label("Place a monster", x, 148, 16, Accent);
             Label("Choose a character on the left.", x, 183, 13, Muted);
@@ -645,8 +632,10 @@ sealed partial class EditorApp : IDisposable
             {
                 if (Button("Name", x, 423, 66)) BeginTextEdit("NPC name", npc.Name, 80, false, value =>
                 { if (string.IsNullOrWhiteSpace(value)) return; document.Checkpoint(); npc.Name = value.Trim(); });
-                if (Button("Sprite", x + 74, 423, 66)) { chosenNpcCharacter = npc.Asset == "" ? null : npc.Asset; tool = EditTool.NPC; }
-                if (Button("Dialogue", x + 148, 423, 70, true)) OpenDialogue(npc);
+                bool npcTab = tool == EditTool.NPC;
+                if (!npcTab && Button("Sprite", x + 74, 423, 66)) { SwitchTool(EditTool.NPC); selectCursor = true; }
+                if (Button("Dialogue", x + (npcTab ? 74 : 148), 423, npcTab ? 144 : 70, true)) OpenDialogue(npc);
+                if (Button($"Rutyny NPC ({npc.Routines.Count})", x, 459, 218)) OpenNpcRoutineEditor(npc);
             }
             else if (selected is ChestData chest)
             {
@@ -658,7 +647,7 @@ sealed partial class EditorApp : IDisposable
             {
                 if (Button("Name", x, 423, 66)) BeginTextEdit("Monster name", monster.Name, 80, false, value =>
                 { if (string.IsNullOrWhiteSpace(value)) return; document.Checkpoint(); monster.Name = value.Trim(); });
-                if (Button("Sprite", x + 74, 423, 66)) { chosenMonsterCharacter = monster.Asset == "" ? null : monster.Asset; tool = EditTool.Monster; }
+                if (Button("Sprite", x + 74, 423, 66)) { chosenMonsterCharacter = monster.Asset == "" ? null : monster.Asset; SwitchTool(EditTool.Monster); }
                 if (Button("Stats", x + 148, 423, 70, true)) monsterSettingsId = monster.Id;
             }
             else if (selected.Asset == ChestData.DefaultAsset && Button("Enable chest contents", x, 423, 218))
@@ -672,7 +661,7 @@ sealed partial class EditorApp : IDisposable
             if (Button("Copy map area...", x, 245, 218)) BeginFragmentSelection();
             if (Button("Fragment library...", x, 287, 218)) OpenFragmentLibrary();
         }
-        int y = Math.Max(454, GetScreenHeight() - 252);
+        int y = Math.Max(Selection is NpcData ? 497 : 454, GetScreenHeight() - 252);
         DrawLine(x, y, x + 220, y, Border);
         if (Button(grid ? "Grid: ON" : "Grid: OFF", x, y + 16, 104, grid)) grid = !grid;
         if (Button(snap ? "Snap: 0.5" : "Snap: OFF", x + 112, y + 16, 106, snap)) snap = !snap;
@@ -688,10 +677,11 @@ sealed partial class EditorApp : IDisposable
     {
         document.Checkpoint(); var p = document.Map.Clamp(new(x, 0, z)); item.X = p.X; item.Z = p.Z;
     }
-    void ScrollPalette(ref int offset, int top, int contentHeight)
+    void ScrollPalette(ref int offset, int top, int contentHeight, int? bottom = null)
     {
-        int maximum = Math.Max(0, contentHeight - (GetScreenHeight() - Bottom - top));
-        if (GetMouseX() < Left && GetMouseY() >= top && GetMouseY() < GetScreenHeight() - Bottom && !ModalOpen && play == null)
+        int end = bottom ?? GetScreenHeight() - Bottom;
+        int maximum = Math.Max(0, contentHeight - (end - top));
+        if (GetMouseX() < Left && GetMouseY() >= top && GetMouseY() < end && !ModalOpen && play == null)
             offset -= (int)(GetMouseWheelMove() * 45);
         offset = Math.Clamp(offset, 0, maximum);
     }
@@ -708,8 +698,13 @@ sealed partial class EditorApp : IDisposable
             return;
         }
         if (actorTool == EditTool.Player) { ChangeCharacter(id); return; }
-        chosenNpcCharacter = id;
-        if (Selection is NpcData actor) { document.Checkpoint(); actor.Asset = id ?? ""; }
+        if (NpcSpriteTarget is { } actor)
+        {
+            if (actor.Asset == (id ?? "")) return;
+            document.Checkpoint();
+            actor.Asset = id ?? "";
+        }
+        else chosenNpcCharacter = id;
     }
     void Stepper(string label, float value, int x, int y, Action<float> change, float step)
     {
@@ -722,7 +717,7 @@ sealed partial class EditorApp : IDisposable
     {
         activePrefab = null;
         chosenAsset = asset.Id; placeHeight = asset.DefaultHeight; placeSolid = asset.DefaultSolid;
-        tool = asset.Id == ChestData.DefaultAsset ? EditTool.Chest : EditTool.Place;
+        SwitchTool(asset.Id == ChestData.DefaultAsset ? EditTool.Chest : EditTool.Place);
     }
     void Delete()
     {
@@ -777,14 +772,14 @@ sealed partial class EditorApp : IDisposable
             document.New(newWidth, newDepth, newMapType); selectedId = null; chosenCharacter = null; focus = Vector3.Zero;
             selectedIds.Clear(); activePrefab = null;
             drawingTrigger = false; drawingColliderId = null; triggerStart = triggerEnd = null; colliderPoints.Clear();
-            chosenTerrain = document.Map.Tiles[0]; tool = EditTool.Select; groundScroll = 0;
+            chosenTerrain = document.Map.Tiles[0]; SwitchTool(EditTool.Select); groundScroll = npcListScroll = 0;
             EndEditorGesture(); ResetRoadDraft(); ResetWallDraft(); StopFragmentTool(true); autosaveSnapshot = null;
             ApplyRuntimeSettings(); status = $"Nowa mapa: {MapTypeName(newMapType)}, {newWidth} x {newDepth}.";
             return;
         }
         try
         {
-            document.Load(mapPath); EndEditorGesture(); ResetRoadDraft(); ResetWallDraft(); StopFragmentTool(true); autosaveSnapshot = null; selectedId = null; chosenCharacter = document.Map.Player.Asset;
+            document.Load(mapPath); EndEditorGesture(); ResetRoadDraft(); ResetWallDraft(); StopFragmentTool(true); autosaveSnapshot = null; selectedId = null; npcListScroll = 0; chosenCharacter = document.Map.Player.Asset;
             selectedIds.Clear(); activePrefab = null;
             focus = document.Map.GroundPosition(document.Map.Player.X, document.Map.Player.Z); ApplyRuntimeSettings(); status = "Map loaded.";
         }

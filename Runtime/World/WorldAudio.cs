@@ -84,9 +84,15 @@ sealed class WorldAudio : IDisposable
     }
     public void Update(PlaySession play, float dt, float masterVolume = 1)
     {
-        if (!play.Map.Environment.Audio || !EnsureDevice()) { Stop(); return; }
+        if (!play.Map.Environment.Audio || !EnsureDevice())
+        {
+            while (play.TryTakeTriggerSound(out _)) { }
+            Stop(); return;
+        }
         SetMasterVolume(Math.Clamp(masterVolume, 0, 1));
         if (!ReferenceEquals(session, play)) { Stop(); session = play; previousPlayer = play.Player; stepDistance = 0; }
+        while (play.TryTakeTriggerSound(out var clipId))
+            if (clipId != null) Preview(clipId, play.Map.Environment.MasterVolume);
         var sources = play.Map.Sounds.Where(s => s.Enabled).Select(s => (s.Id, s.Clip, Position: play.Map.GroundPosition(s.X, s.Z), s.Radius, s.Volume)).ToList();
         foreach (var fire in play.Map.Objects.Where(o => WorldLighting.IsFire(o.Asset)))
             sources.Add(("fire/" + fire.Id, "fire", play.Map.GroundPosition(fire), 12, .65f));
@@ -117,16 +123,29 @@ sealed class WorldAudio : IDisposable
         }
         foreach (var key in voices.Keys.Where(k => !active.Contains(k)).ToArray())
         { StopSound(voices[key].Sound); UnloadSoundAlias(voices[key].Sound); voices.Remove(key); }
-        float moved = Vector3.Distance(previousPlayer, play.Player); previousPlayer = play.Player;
-        if (moved < 2 && !play.InventoryOpen && !play.Dialogue.Active && play.PlayerAlive) stepDistance += moved;
-        if (stepDistance >= .65f)
+        if (AdvanceFootsteps(play))
         {
-            stepDistance %= .65f;
             int x = Math.Clamp((int)(play.Player.X + play.Map.Width / 2f), 0, play.Map.Width - 1), z = Math.Clamp((int)(play.Player.Z + play.Map.Depth / 2f), 0, play.Map.Depth - 1);
             string tile = play.Map.Tiles[z * play.Map.Width + x];
             if (Clip("step/" + (tile is "dirt" or "sand" or "stone" ? tile : "grass")) is { } footstep)
             { SetSoundVolume(footstep, play.Map.Environment.MasterVolume * .6f); SetSoundPan(footstep, 0); PlaySound(footstep); }
         }
+    }
+    internal bool AdvanceFootsteps(PlaySession play)
+    {
+        const float stepLength = .65f;
+        float moved = Vector3.Distance(previousPlayer, play.Player);
+        previousPlayer = play.Player;
+        if (play.PlayerRunning)
+        {
+            stepDistance = 0;
+            return false;
+        }
+        if (moved >= 2 || play.InventoryOpen || play.Dialogue.Active || !play.PlayerAlive) return false;
+        stepDistance += moved;
+        if (stepDistance < stepLength) return false;
+        stepDistance %= stepLength;
+        return true;
     }
     public void Stop()
     {

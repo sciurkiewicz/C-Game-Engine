@@ -10,6 +10,7 @@ sealed record WorldVisualFrame(GraphicsSettings Settings, float Time, Camera3D C
     public float ClipDirection { get; init; }
     public float ClipHeight { get; init; }
     public Camera3D? BillboardCamera { get; init; }
+    public CharacterAnimations? Characters { get; init; }
     public bool Enabled => Settings.Enabled;
     public float Rain => Enabled && Outdoors && Settings.Rain ? Settings.RainIntensity : 0;
     public float Wetness => Enabled && Outdoors && Settings.Rain ? Settings.Wetness : 0;

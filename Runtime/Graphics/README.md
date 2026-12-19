@@ -6,13 +6,15 @@ Domyślnie wszystkich 12 globalnych efektów jest włączonych z delikatną inte
 
 ## Emitery na mapie
 
-W edytorze wybierz kategorię biblioteki **effects**, następnie kartę i miejsce na mapie. Wbudowane efekty to **Dym**, **Para**, **Gorące powietrze**, **Iskry** oraz **Świetliki**. Są animowane podczas edycji, w Play i Runtime. Pole **Rozmiar efektu** zmienia skalę emitera; domyślnie efekt nie ma kolizji. Zaznaczanie, przesuwanie, duplikowanie, cofanie i zapis działają jak dla pozostałych obiektów.
+W edytorze wybierz kategorię biblioteki **effects**, następnie kartę i miejsce na mapie. Wbudowane efekty to **Dym**, **Para**, **Gorące powietrze**, **Iskry**, **Świetliki**, **Bąbelki**, **Spadające liście**, **Magiczny pył** i **Ogień**. Są animowane podczas edycji, w Play i Runtime. Pole **Rozmiar efektu** zmienia skalę emitera; domyślnie efekt nie ma kolizji. Zaznaczanie, przesuwanie, duplikowanie, cofanie i zapis działają jak dla pozostałych obiektów.
 
 Gorące powietrze delikatnie załamuje obraz tła w obszarze emitera. Drobna, nieregularna turbulencja szybko przesuwa się ku górze, z niezależnym wzorem dla każdego emitera. Bufor głębokości zapobiega zniekształcaniu przeszkód, które znajdują się przed nim; marker w edytorze wskazuje położenie efektu. Dym i para tworzą unoszące się, miękkie obłoki, iskry lecą do góry, a świetliki krążą wokół emitera.
 
+Bąbelki unoszą się i kołyszą na boki. Jesienne liście wirują podczas opadania. Fioletowe drobinki unoszą się spiralnie i rozbłyskują. Ogień ma animowane języki płomieni i korzysta z tych samych ustawień światła, falowania powietrza i dźwięku co ogniska.
+
 Ręcznie wstawione emitery działają także przy `Enabled: false` i `HeatDistortion: false`. Te przełączniki dotyczą globalnego zestawu; `HeatDistortion` steruje automatycznym gorącym powietrzem nad ogniskami i pochodniami. Aby usunąć lokalny efekt, usuń jego obiekt z mapy.
 
-Miniatury i cząsteczki są generowane programowo bez dodatkowych plików PNG. W mapie pozostają zwykłe obiekty z wirtualnymi identyfikatorami `objects/effects/smoke.png`, `objects/effects/steam.png`, `objects/effects/heat_haze.png`, `objects/effects/embers.png` oraz `objects/effects/fireflies.png`. Dzięki temu obejmują je istniejące zapisy, prefabrykaty i fragmenty mapy.
+Miniatury i cząsteczki są generowane programowo bez dodatkowych plików PNG. W mapie pozostają zwykłe obiekty z wirtualnymi identyfikatorami w katalogu `objects/effects/`: `smoke.png`, `steam.png`, `heat_haze.png`, `embers.png`, `fireflies.png`, `bubbles.png`, `falling_leaves.png`, `magic_motes.png` i `fire.png`. Dzięki temu obejmują je istniejące zapisy, prefabrykaty i fragmenty mapy.
 
 ## Globalne ustawienia obrazu
 
@@ -83,7 +85,7 @@ Poświata używa dwóch kierunków rozmycia w połowie rozdzielczości, a promie
 - [DynamicLightingChecks.cs](DynamicLightingChecks.cs) — sprawdzenie animacji świateł, przełączników i niezależności danych mapy.
 - [Hd2dGpuChecks.cs](Hd2dGpuChecks.cs) — porównanie pikseli głębi ostrości, korekcji kolorów i winiety.
 - [WorldEffectCatalog.cs](WorldEffectCatalog.cs) — wirtualne zasoby efektów do wstawiania i ich miniatury.
-- [WorldEffectParticles.cs](WorldEffectParticles.cs) — animowane cząsteczki dymu, pary, iskier i świetlików.
+- [WorldEffectParticles.cs](WorldEffectParticles.cs) — animacja emiterów i shader cząsteczek.
 
 ## Sprawdzenie
 

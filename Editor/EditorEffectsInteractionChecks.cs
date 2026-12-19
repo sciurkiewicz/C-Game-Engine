@@ -19,7 +19,8 @@ sealed partial class EditorApp
         for (int i = 0; i < categories.Length && categories[category] != "effects"; i++) Click(220, 150);
         Verify(categories[category] == "effects", "the category buttons open the Effects palette");
 
-        string[] effectIds = ["embers", "fireflies", "heat_haze", "smoke", "steam"];
+        string[] effectIds = ["bubbles", "embers", "falling_leaves", "fire", "fireflies", "heat_haze", "magic_motes", "smoke", "steam"];
+        int effectCount = effectIds.Length;
         var placedIds = new Dictionary<string, string>();
         Vector2 OnScreen(Vector3 point) => GetWorldToScreenEx(point, camera.View, (int)viewport.Width, (int)viewport.Height)
             + new Vector2(viewport.X, viewport.Y);
@@ -39,7 +40,7 @@ sealed partial class EditorApp
             Click(66 + index % 2 * 116, 270 + index / 2 * 120);
             Verify(tool == EditTool.Place && chosenAsset == id && !placeSolid && placeHeight == definition.DefaultHeight,
                 "clicking the effect card selects its emitter and default size");
-            var point = OnScreen(new(0, 0, -6 + i * 3));
+            var point = OnScreen(camera.Right * ((i % 3 - 1) * 6) + camera.Backward * ((i / 3 - 1) * 5.5f));
             Verify(CheckCollisionPointRec(point, viewport), "effect placement stays inside the map viewport");
             Click((int)point.X, (int)point.Y);
             Verify(document.Map.Objects.Count == i + 1 && Selection?.Asset == id && !Selection.Solid &&
@@ -47,8 +48,8 @@ sealed partial class EditorApp
                 "a map click places the selected effect as a non-solid scene object");
             placedIds.Add(effectIds[i], Selection!.Id);
         }
-        Verify(document.Map.Objects.Count(o => WorldEffectCatalog.IsEffect(o.Asset)) == 5,
-            "all five procedural emitters can coexist on the map");
+        Verify(document.Map.Objects.Count(o => WorldEffectCatalog.IsEffect(o.Asset)) == effectCount,
+            "all procedural emitters can coexist on the map");
 
         ClickHeader("Select");
         foreach (string id in placedIds.Values)
@@ -76,16 +77,16 @@ sealed partial class EditorApp
 
         selectedId = smokeId; selectedIds.Clear(); TestFrame();
         Click(GetScreenWidth() - Right + 65, 398);
-        Verify(document.Map.Objects.Count == 6 && Selection?.Asset == "objects/effects/smoke.png" &&
+        Verify(document.Map.Objects.Count == effectCount + 1 && Selection?.Asset == "objects/effects/smoke.png" &&
             Selection.Id != smokeId && !Selection.Solid && Selection.Height == resized,
             "Duplicate creates an independent emitter with the selected size");
         string duplicateId = Selection!.Id;
         Click(GetScreenWidth() - Right + 180, 398);
-        Verify(document.Map.Objects.Count == 5 && document.Map.Objects.All(o => o.Id != duplicateId), "Delete removes an emitter");
+        Verify(document.Map.Objects.Count == effectCount && document.Map.Objects.All(o => o.Id != duplicateId), "Delete removes an emitter");
         ClickHeader("Undo");
-        Verify(document.Map.Objects.Count == 6 && document.Map.Objects.Any(o => o.Id == duplicateId), "undo restores the deleted emitter");
+        Verify(document.Map.Objects.Count == effectCount + 1 && document.Map.Objects.Any(o => o.Id == duplicateId), "undo restores the deleted emitter");
         ClickHeader("Redo");
-        Verify(document.Map.Objects.Count == 5 && document.Map.Objects.All(o => o.Id != duplicateId), "redo deletes the same emitter");
+        Verify(document.Map.Objects.Count == effectCount && document.Map.Objects.All(o => o.Id != duplicateId), "redo deletes the same emitter");
 
         ClickHeader("Save"); string saved = document.Map.Serialize();
         Verify(!document.Dirty && MapData.Load(mapPath).Serialize() == saved, "effect objects and their sizes save without a new map schema");
@@ -94,8 +95,8 @@ sealed partial class EditorApp
         TestFrame(); TestFrame(); WorldRenderer.Screenshot(Path.Combine(output, "effects-editor.png"));
 
         Press(KeyboardKey.F5);
-        Verify(play != null && play.Map.Objects.Count == 5 &&
-            play.Map.Objects.All(o => WorldEffectCatalog.IsEffect(o.Asset) && !o.Solid), "Play contains all five non-solid effect objects");
+        Verify(play != null && play.Map.Objects.Count == effectCount &&
+            play.Map.Objects.All(o => WorldEffectCatalog.IsEffect(o.Asset) && !o.Solid), "Play contains all non-solid effect objects");
         Verify(!ReferenceEquals(play!.Map.Objects[0], document.Map.Objects[0]), "Play owns independent copies of effect objects");
         for (int i = 0; i < 12; i++) TestFrame();
         WorldRenderer.Screenshot(Path.Combine(output, "effects-play.png"));
@@ -104,6 +105,6 @@ sealed partial class EditorApp
         Press(KeyboardKey.F5);
         Verify(play == null && document.Map.Serialize() == saved && !document.Dirty,
             "returning from Play preserves the saved emitters and map state");
-        Console.WriteLine("Effects interaction checks passed: five palette emitters, placement, picking, dragging, size, duplicate/delete, undo/redo, save/load and independent Play.");
+        Console.WriteLine("Effects interaction checks passed: palette emitters, placement, picking, dragging, size, duplicate/delete, undo/redo, save/load and independent Play.");
     }
 }

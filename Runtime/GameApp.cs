@@ -31,7 +31,7 @@ sealed partial class GameApp(WorldAssets assets, string mapPath, bool requireMap
             if (launchArguments.Contains("--close")) next.Camera.Zoom(100);
             if (launchArguments.Contains("--far")) next.Camera.Zoom(-100);
             next.Camera.Snap(next.Player);
-            if (launchArguments.Contains("--dialogue-smoke-test") && next.Map.Npcs.FirstOrDefault() is { } npc) next.Dialogue.Begin(npc);
+            if (launchArguments.Contains("--dialogue-smoke-test") && next.Map.Npcs.FirstOrDefault() is { } npc) next.TryStartDialogue(npc);
             if (launchArguments.Contains("--inventory-smoke-test"))
             {
                 if (next.Map.Chests.FirstOrDefault() is { } chest)

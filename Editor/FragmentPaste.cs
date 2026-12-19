@@ -50,7 +50,7 @@ sealed partial class MapDocument
             entries.Where(e => !Replace(selected) || !bounds.Contains(x(e), z(e))).ToList();
         var metadata = new MapData
         {
-            Width = Map.Width, Depth = Map.Depth, Tiles = Map.Tiles, Type = Map.Type, Player = Map.Player, Runtime = Map.Runtime, Environment = Map.Environment,
+            Width = Map.Width, Depth = Map.Depth, Tiles = Map.Tiles, Type = Map.Type, Player = Map.Player, Runtime = Map.Runtime, Environment = Map.Environment, Flags = Map.Flags,
             WaterLevel = Map.WaterLevel, WaveHeight = Map.WaveHeight, WaterAppearance = Map.WaterAppearance,
             WaterFlow = options.Terrain ? new(Map.WaterFlow) : Map.WaterFlow,
             Objects = Keep(Map.Objects, e => e.X, e => e.Z, options.Actors), Npcs = Keep(Map.Npcs, e => e.X, e => e.Z, options.Actors),
@@ -107,15 +107,19 @@ sealed partial class MapDocument
             var targets = metadata.SceneEntities.ToDictionary(e => e.Id);
             foreach (var trigger in fragment.Triggers)
             {
-                var copy = ScenePrefab.Clone(trigger.Data); copy.Id = Guid.NewGuid().ToString("N"); copy.MonsterTemplate.Id = Guid.NewGuid().ToString("N");
+                var copy = ScenePrefab.Clone(trigger.Data); copy.Id = Guid.NewGuid().ToString("N");
                 copy.X += bounds.MinX; copy.Z += bounds.MinZ;
-                if (ids.TryGetValue(copy.TargetId, out var target)) copy.TargetId = target;
-                bool invalid = copy.Action == TriggerAction.Dialogue && (!targets.TryGetValue(copy.TargetId, out var npc) || npc is not NpcData) ||
-                    copy.Action == TriggerAction.ToggleDoor && (!targets.TryGetValue(copy.TargetId, out var door) || !door.IsDoor);
-                if (trigger.LocalDestination) { copy.DestinationX += bounds.MinX; copy.DestinationZ += bounds.MinZ; }
-                if (copy.Action is TriggerAction.Teleport or TriggerAction.SpawnMonster && !Map.Contains(copy.DestinationX, copy.DestinationZ))
+                bool invalid = false;
+                foreach (var (step, index) in copy.Steps.Select((step, index) => (step, index)))
                 {
-                    var point = Map.Clamp(new(copy.DestinationX, 0, copy.DestinationZ)); copy.DestinationX = point.X; copy.DestinationZ = point.Z; invalid = true;
+                    step.MonsterTemplate.Id = Guid.NewGuid().ToString("N");
+                    if (ids.TryGetValue(step.TargetId, out var target)) step.TargetId = target;
+                    invalid |= step.Action == TriggerAction.Dialogue && (!targets.TryGetValue(step.TargetId, out var npc) || npc is not NpcData) ||
+                        step.Action == TriggerAction.ToggleDoor && (!targets.TryGetValue(step.TargetId, out var door) || !door.IsDoor);
+                    if (trigger.IsLocalDestination(index)) { step.DestinationX += bounds.MinX; step.DestinationZ += bounds.MinZ; }
+                    if (!step.HasLocalDestination || Map.Contains(step.DestinationX, step.DestinationZ)) continue;
+                    var point = Map.Clamp(new(step.DestinationX, 0, step.DestinationZ));
+                    step.DestinationX = point.X; step.DestinationZ = point.Z; invalid = true;
                 }
                 if (invalid && copy.Enabled) { copy.Enabled = false; disabled++; }
                 metadata.Triggers.Add(copy);

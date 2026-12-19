@@ -101,7 +101,7 @@ static class MonsterChecks
         var waterSession = new PlaySession(water); Step(waterSession, 80);
         Check(waterSession.Map.Monsters[0].X < -2 && waterSession.PlayerHealth == 100, "deep water blocks pursuit and damage across a channel");
         var slope = Fixture(); slope.Heights = Enumerable.Range(0, slope.VertexCount).Select(i => (i % (slope.Width + 1)) * 2f - 32).ToArray();
-        Check(!MonsterNavigation.CanTraverse(slope, slope.Monsters[0], slope.GroundPosition(4, 0), slope.GroundPosition(3, 0)), "steep slopes block monster movement");
+        Check(!ActorNavigation.CanTraverse(slope, slope.Monsters[0], slope.GroundPosition(4, 0), slope.GroundPosition(3, 0)), "steep slopes block monster movement");
         var elevated = Fixture(); elevated.Heights = Enumerable.Repeat(2f, elevated.VertexCount).ToArray();
         var grounded = new PlaySession(elevated); Step(grounded, 5);
         Check(grounded.Player.Y == 2 && grounded.Map.GroundPosition(grounded.Map.Monsters[0]).Y == 2, "monster and player remain grounded on raised terrain");

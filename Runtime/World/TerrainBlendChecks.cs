@@ -36,10 +36,12 @@ static class TerrainBlendChecks
             var map = MapData.CreateEmpty(8, 8);
             var view = new Camera3D { Position = new(0, 12, 0), Target = Vector3.Zero, Up = -Vector3.UnitZ,
                 Projection = CameraProjection.Orthographic, FovY = 8 };
-            Image Capture(Camera3D? terrainTextureView = null)
+            Image Capture(Camera3D? terrainTextureView = null, bool fullScene = false)
             {
                 BeginTextureMode(target); ClearBackground(new(38, 47, 54, 255)); BeginMode3D(view);
-                renderer.Draw(map, view, false, new Vector3(-100, 0, -100), size, size, terrainTextureView: terrainTextureView);
+                if (fullScene) renderer.Draw(map, view, false, new Vector3(-100, 0, -100), size, size);
+                else renderer.DrawTerrain(map, TerrainVisibility.GetBounds(map, view, size, size), view,
+                    map.Environment.TimeOfDay, terrainTextureView ?? view, null);
                 EndMode3D(); EndTextureMode();
                 var frame = LoadImageFromTexture(target.Texture); ImageFlipVertical(ref frame); return frame;
             }
@@ -249,7 +251,7 @@ static class TerrainBlendChecks
             foreach (var projection in Enum.GetValues<ViewProjection>())
             {
                 view = new FollowCamera(Vector3.Zero, new() { Projection = projection, InitialDistance = 27 }).View;
-                frame = Capture();
+                frame = Capture(fullScene: true);
                 try
                 {
                     string path = Path.Combine(ProjectPaths.Root, "Editor", "obj", "terrain-blend-" + projection.ToString().ToLowerInvariant() + ".png");

@@ -17,6 +17,7 @@ sealed partial class PlaySession
         ProgressPath = progressPath ?? GameProgress.SavePath(entryMapPath);
         initialMap = MapSnapshot.Capture(map);
         Map = initialMap.Restore();
+        RegisterFlags(Map);
         Player = Map.GroundPosition(Map.Player.X, Map.Player.Z);
         Camera = new FollowCamera(Player, Map.Runtime);
         InitializeCombat();
@@ -43,12 +44,7 @@ sealed partial class PlaySession
             Camera.Update(Player, dt); return;
         }
         if (IsKeyPressed(KeyboardKey.I)) { Camera.Update(Player, dt); return; }
-        if (IsKeyPressed(KeyboardKey.E) && InteractionTarget is { } target)
-        {
-            if (target is NpcData npc) Dialogue.Begin(npc);
-            else if (target is ChestData chest) OpenChest(chest);
-            return;
-        }
+        if (IsKeyPressed(KeyboardKey.E) && Interact()) return;
         if (IsKeyPressed(KeyboardKey.Equal) || IsKeyPressedRepeat(KeyboardKey.Equal) || IsKeyPressed(KeyboardKey.KpAdd) || IsKeyPressedRepeat(KeyboardKey.KpAdd)) wheel++;
         if (IsKeyPressed(KeyboardKey.Minus) || IsKeyPressedRepeat(KeyboardKey.Minus) || IsKeyPressed(KeyboardKey.KpSubtract) || IsKeyPressedRepeat(KeyboardKey.KpSubtract)) wheel--;
         Camera.Zoom(wheel);

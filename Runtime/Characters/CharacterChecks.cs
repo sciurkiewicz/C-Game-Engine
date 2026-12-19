@@ -6,6 +6,7 @@ static class CharacterChecks
 {
     public static void Run()
     {
+        CheckRig();
         string directory = Path.Combine(Path.GetTempPath(), "wildwood-character-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -24,6 +25,15 @@ static class CharacterChecks
             var running = new PlaySession(source, character: definition);
             running.MovePlayer(Vector2.UnitX, true, 1);
             Check(Math.Abs(running.Player.Length() - 4) < .001f, "JSON controls running speed");
+            using var audio = new WorldAudio();
+            var steps = new PlaySession(source, character: definition);
+            bool Step(bool run, float dt)
+            {
+                steps.MovePlayer(Vector2.UnitX, run, dt);
+                return audio.AdvanceFootsteps(steps);
+            }
+            Check(!Step(false, .3f) && !Step(true, .2f) && !Step(true, .2f), "running is silent even after a partial walking step");
+            Check(!Step(false, .1f) && Step(false, .25f), "footsteps resume after a full walking stride");
             var diagonal = new PlaySession(source, character: definition);
             diagonal.MovePlayer(Vector2.One, false, 1);
             Check(Math.Abs(diagonal.Player.Length() - 2) < .001f, "diagonal movement keeps the configured speed");
@@ -82,7 +92,45 @@ static class CharacterChecks
             Check(PlayerDefinition.Load(path) == definition, "profile information and stats roundtrip without loss");
         }
         finally { Directory.Delete(directory, true); }
-        Console.WriteLine("Character checks passed: JSON information/validation, movement, diagonal speed, combat stats/cooldowns, interaction range, progress compatibility, restart and map isolation.");
+        Console.WriteLine("Character checks passed: skeleton, gait, facing, JSON validation, movement, walking footsteps, silent running, combat, interaction, progress, restart and map isolation.");
+    }
+    static void CheckRig()
+    {
+        var map = MapData.CreateEmpty(32, 32);
+        var sheet = Path.Combine(ProjectPaths.AssetRoot, map.Player.Sprite);
+        var path = Path.ChangeExtension(sheet, ".rig.json");
+        var rig = CharacterRig.Load(path, 1536, 1024);
+        Check(File.Exists(sheet) && CharacterRig.Layers.ToArray().Distinct().Count() == CharacterRig.Count, "complete character sheet");
+        Check(rig.Bones[(int)Joint.Head].Parent == Joint.Neck && rig.Bones[(int)Joint.Neck].Parent == Joint.Torso,
+            "neck connects head and torso");
+        ExpectInvalid(() => CharacterRig.Load(path, 256, 256));
+        var pose = new Matrix3x2[CharacterRig.Count];
+        float Foot(Joint joint) => Vector2.Transform(rig.Bones[(int)joint].Corner(.45f, .95f), pose[(int)joint]).Y;
+        for (int i = 0; i < 60; i++)
+        {
+            rig.Pose(new(i * MathF.Tau / 60, 1, 0, 0, false), pose);
+            Check(Math.Abs(Math.Max(Foot(Joint.NearFoot), Foot(Joint.FarFoot))) < .01f, "a walking foot touches ground");
+            foreach (var bone in rig.Bones)
+                if (bone.Parent is { } parent)
+                    Check(Vector2.Distance(Vector2.Transform(bone.Attachment, pose[(int)parent]),
+                        pose[(int)bone.Name].Translation) < .01f, "connected joint " + bone.Name);
+        }
+        map.Npcs.Add(new() { Asset = map.Player.Sprite, X = 5 });
+        var play = new PlaySession(map);
+        var animator = new CharacterAnimations();
+        animator.Update(play, 0, 0);
+        var npc = play.Map.Npcs.Single();
+        play.MovePlayer(-Vector2.UnitX, true, .1f);
+        npc.Z -= .25f;
+        animator.Update(play, .1f, .1f);
+        var run = animator.For(play.Map.Player);
+        Check(run.Left && run.Run > .8f && run.Phase > 0, "running left relative to camera");
+        Check(animator.For(npc) is { Left: false, Run: 0, Move: > .8f }, "independent walking NPC");
+        animator.Update(play, .5f, .6f);
+        var idle = animator.For(play.Map.Player);
+        Check(idle.Left && idle.Move < .01f && idle.Phase == run.Phase, "no foot cycling while stationary");
+        map.Player.Asset = "";
+        Check(MapData.Parse(map.Serialize()).Player.Sprite == "", "explicit player placeholder survives a roundtrip");
     }
     static void ExpectInvalid(Action action)
     {

@@ -21,7 +21,7 @@ sealed partial class EditorApp
     {
         EndEditorGesture(); StopFragmentTool(); activePrefab = null; assetSearch.Focused = false;
         if (tool != EditTool.Walls) { ResetWallDraft(); wallPicking = false; }
-        tool = EditTool.Walls; selectedId = null; selectedIds.Clear();
+        tool = EditTool.Walls; selectCursor = false; selectedId = null; selectedIds.Clear();
         status = wallGridMode ? "Lochy: maluj ściany LMB po siatce. Shift+LMB wykuwa korytarze." : "Ściany: klikaj kolejne punkty na mapie. Enter zapisuje, Esc anuluje szkic.";
     }
     void EditWall(WallData wall)
