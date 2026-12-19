@@ -2,8 +2,10 @@ using System.Numerics;
 using System.Text.Json.Serialization;
 
 // Map-specific appearance, starting position and equipment; shared stats live in player.json.
-sealed class PlayerStart
+sealed class PlayerStart : ICharacter
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CharacterLook? Look { get; set; }
     public float X { get; set; }
     public float Z { get; set; }
     public string? Asset { get; set; }

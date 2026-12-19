@@ -62,17 +62,63 @@ sealed partial class EditorApp
         var characters = assets.Sprites.Values.Where(s => s.Id.StartsWith("characters/") &&
             SearchInput.Matches(assetSearch.Value, s.Name, s.Id)).ToArray();
         int bottom = GetScreenHeight() - Bottom;
-        ScrollPalette(ref characterScroll, top, characters.Length * 36 + 4);
+        var rig = characters.FirstOrDefault(s => s.Id == character)?.Rig;
+        int rows = (rig?.Heads is { Length: > 1 } ? 1 : 0) + (rig?.Outfits is { Length: > 1 } ? 1 : 0) +
+            (rig?.Helmet != null ? 1 : 0);
+        ScrollPalette(ref characterScroll, top, (characters.Length + rows) * 36 + 4);
         BeginScissorMode(0, top, Left, bottom - top);
         if (tool == EditTool.NPC && characters.Length == 0 && assetSearch.Value.Length == 0)
             Label("Add PNG files to Editor/characters", 16, top + 8, 12, Muted, 218);
         int y = top + 4 - characterScroll;
+        bool enabled = play == null && GetMouseY() >= top && GetMouseY() < bottom;
         foreach (var sprite in characters)
         {
-            if (Button(sprite.Name, 16, y, 218, character == sprite.Id,
-                play == null && GetMouseY() >= top && GetMouseY() < bottom)) ChangeActorCharacter(sprite.Id, tool);
+            if (Button(sprite.Name, 16, y, 218, character == sprite.Id, enabled)) ChangeActorCharacter(sprite.Id, tool);
             y += 36;
+            if (sprite.Id == character && rig != null && rows > 0) DrawCharacterParts(rig, y, enabled);
+            if (sprite.Id == character) y += rows * 36;
         }
         EndScissorMode();
+    }
+
+    void DrawCharacterParts(CharacterRig rig, int y, bool enabled)
+    {
+        ICharacter? actor = tool switch
+        {
+            EditTool.Player => document.Map.Player,
+            EditTool.Monster => Selection as MonsterData,
+            _ => NpcSpriteTarget
+        };
+        var look = (actor != null ? actor.Look : tool == EditTool.Monster ? chosenMonsterLook : chosenNpcLook)
+            ?? new CharacterLook();
+        void Change(CharacterLook value)
+        {
+            CharacterLook? next = value == new CharacterLook() ? null : value;
+            if (actor != null) { document.Checkpoint(); actor.Look = next; }
+            if (tool == EditTool.Monster)
+            {
+                if (actor is MonsterData monster) chosenMonsterCharacter = monster.Asset;
+                chosenMonsterLook = next;
+            }
+            if (tool == EditTool.NPC && actor == null) chosenNpcLook = next;
+        }
+        void Row(string title, string[] sheets, string? current, bool optional, Action<string?> select)
+        {
+            int count = sheets.Length + (optional ? 1 : 0);
+            int index = Math.Max(0, Array.IndexOf(sheets, current) + (optional ? 1 : 0));
+            string? Option(int i) => i == 0 ? null : sheets[i - (optional ? 1 : 0)];
+            string name = Option(index) ?? (optional ? "None" : sheets[0]);
+            Label(title, 20, y + 9, 13, Muted);
+            Label(Path.GetFileNameWithoutExtension(name).Replace('_', ' '), 117, y + 9, 13, Text, 80);
+            if (Button("<", 79, y, 30, false, enabled)) select(Option((index + count - 1) % count));
+            if (Button(">", 204, y, 30, false, enabled)) select(Option((index + 1) % count));
+            y += 36;
+        }
+        if (rig.Heads is { Length: > 1 } heads)
+            Row("Head", heads, look.Head, false, file => Change(look with { Head = file }));
+        if (rig.Outfits is { Length: > 1 } outfits)
+            Row("Outfit", outfits, look.Outfit, false, file => Change(look with { Outfit = file }));
+        if (rig.Helmet?.Sheets is { } helmets)
+            Row("Helmet", helmets, look.Helmet, true, file => Change(look with { Helmet = file }));
     }
 }

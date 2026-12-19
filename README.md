@@ -68,7 +68,7 @@ dotnet run --project Runtime -- --map Runtime/Maps/test.json
 
 ## Materiały
 
-Grafiki obiektów są w `Editor/objects/`. Domyślny bohater **Courier** ma [szkielet 2D i arkusz PNG](Editor/characters/README.md). Animacje postoju, chodu i biegu działają w grze oraz w **Play / F5**. Własne grafiki postaci umieść w `Editor/characters/`, a tekstury podłoża w `Editor/terrain/` (`grass.png`, `dirt.png`, `sand.png`, `stone.png`). Po zmianie plików uruchom ponownie edytor lub Runtime.
+Grafiki obiektów są w `Editor/objects/`. Domyślny bohater **Courier** ma [szkielet 2D i wymienne części](Editor/characters/README.md). W edytorze osobno wybierzesz głowę, strój i hełm. W grze i w **Play / F5** użyj **W + lewy Shift**, żeby zobaczyć bieg od tyłu. Własne grafiki postaci umieść w `Editor/characters/`, a tekstury podłoża w `Editor/terrain/` (`grass.png`, `dirt.png`, `sand.png`, `stone.png`). Po zmianie plików uruchom ponownie edytor lub Runtime.
 
 Szczegóły: [obsługa edytora](Editor/README.md), [gra i kamera](Runtime/README.md).
 

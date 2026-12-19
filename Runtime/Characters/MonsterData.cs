@@ -1,8 +1,10 @@
 using System.Numerics;
 using System.Text.Json.Serialization;
 
-sealed class MonsterData : SceneObject
+sealed class MonsterData : SceneObject, ICharacter
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CharacterLook? Look { get; set; }
     public string Name { get; set; } = "Monster";
     public int MaxHealth { get; set; } = 30;
     public int Damage { get; set; } = 10;

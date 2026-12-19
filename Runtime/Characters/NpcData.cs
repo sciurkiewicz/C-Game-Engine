@@ -1,7 +1,9 @@
 using System.Text.Json.Serialization;
 
-sealed class NpcData : SceneObject
+sealed class NpcData : SceneObject, ICharacter
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CharacterLook? Look { get; set; }
     public const int MaxAlternateDialogues = 16;
     public string Name { get; set; } = "NPC";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

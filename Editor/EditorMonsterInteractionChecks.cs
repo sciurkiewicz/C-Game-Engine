@@ -35,6 +35,14 @@ sealed partial class EditorApp
         Click(ix + 30, 437); Verify(textEdit != null, "monster Name button"); AppendEdit("Żmij"); Press(KeyboardKey.Enter);
         Verify(monster.Name == "Żmij", "monster Polish name applies");
         Click(ix + 106, 437); Verify(tool == EditTool.Monster, "monster Sprite opens character palette");
+        ChangeActorCharacter(PlayerStart.DefaultAsset, EditTool.Monster);
+        Click(218, 359); Click(218, 395); Click(218, 431);
+        Verify(monster.Look == new CharacterLook("Blond.png", "Leather.png", "Leather.png") &&
+            chosenMonsterLook == monster.Look && document.Map.Player.Look == null, "independent head, outfit and helmet");
+        Click(95, 431);
+        Verify(monster.Look == new CharacterLook("Blond.png", "Leather.png"), "remove helmet without changing outfit");
+        ClickHeader("Undo"); monster = document.Map.Monsters.Single();
+        Verify(monster.Look?.Helmet == "Leather.png", "undo helmet change");
         string sprite = assets.Sprites.Keys.First(); ChangeActorCharacter(sprite, EditTool.Monster);
         Verify(monster.Asset == sprite && chosenMonsterCharacter == sprite, "monster sprite choice updates actor and next placement");
         Click(110, 156); Verify(monster.Asset == "" && chosenMonsterCharacter == null, "red placeholder clears the monster sprite");

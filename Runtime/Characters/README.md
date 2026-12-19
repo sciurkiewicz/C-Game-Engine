@@ -22,6 +22,8 @@ Przykład: ustaw `MaxHealth` na `150` i `WalkSpeed` na `4.2`, zapisz plik, a nas
 | --- | --- |
 | [PlayerDefinition.cs](PlayerDefinition.cs) | Format, wartości domyślne, odczyt i walidacja profilu bohatera. |
 | [PlayerStart.cs](PlayerStart.cs) | Dane bohatera przypisane do konkretnej mapy: start, grafika, wysokość i EQ. |
+| [CharacterRig.cs](CharacterRig.cs) | Szkielet, punkty obrotu i [arkusze wymiennych części](../../Editor/characters/README.md). Pole `Look` na mapie zapisuje wybór głowy, stroju i hełmu. |
+| [CharacterMotion.cs](CharacterMotion.cs) | Kierunek względem kamery, oddech i faza kroku gracza, NPC oraz potworów. |
 | [NpcData.cs](NpcData.cs) | Nazwa i dialog postaci niezależnej; właściwości sceny obejmują grafikę i pozycję. |
 | [MonsterData.cs](MonsterData.cs) | Dane przeciwników: nazwa, HP, obrażenia, ruch i zasięgi; walidacja i operacje edytora. |
 | [MonsterState.cs](MonsterState.cs) | Bieżące HP, stan AI i trasa przeciwnika podczas rozgrywki. |

@@ -27,6 +27,7 @@ sealed partial class EditorApp : IDisposable
     string? chosenCharacter;
     string? chosenNpcCharacter;
     string? chosenMonsterCharacter;
+    CharacterLook? chosenNpcLook, chosenMonsterLook;
     float placeHeight = 2;
     bool placeSolid = true, snap = true, grid = true, exit, closeRequested;
     int category = 1, scroll, brushRadius, groundScroll, characterScroll;
@@ -222,7 +223,9 @@ sealed partial class EditorApp : IDisposable
         }
         if (tool == EditTool.NPC && IsMouseButtonPressed(MouseButton.Left))
         {
-            selectedId = document.PlaceNpc(chosenNpcCharacter, point).Id;
+            var npc = document.PlaceNpc(chosenNpcCharacter, point);
+            npc.Look = chosenNpcLook;
+            selectedId = npc.Id;
             selectedIds.Clear();
             status = "NPC placed. Select / Move switches to editing.";
         }
@@ -233,7 +236,9 @@ sealed partial class EditorApp : IDisposable
         }
         if (tool == EditTool.Monster && IsMouseButtonPressed(MouseButton.Left))
         {
-            selectedId = document.PlaceMonster(chosenMonsterCharacter, point).Id;
+            var monster = document.PlaceMonster(chosenMonsterCharacter, point);
+            monster.Look = chosenMonsterLook;
+            selectedId = monster.Id;
             status = "Monster placed. Click to place another; Stats configures combat.";
         }
         if (tool == EditTool.Water && IsMouseButtonPressed(MouseButton.Left))
@@ -306,13 +311,13 @@ sealed partial class EditorApp : IDisposable
                 if (tool == EditTool.Place && !objectBrush && activePrefab == null && chosenAsset.Length > 0)
                     renderer.DrawSprite(view, chosenAsset, point, placeHeight, Accent, 130);
                 if (tool == EditTool.Player)
-                    renderer.DrawSprite(view, chosenCharacter ?? PlayerStart.DefaultAsset, point, document.Map.Player.Height, new Color(80, 183, 255, 130), 130);
+                    renderer.DrawSprite(view, chosenCharacter ?? PlayerStart.DefaultAsset, point, document.Map.Player.Height, new Color(80, 183, 255, 130), 130, document.Map.Player.Look);
                 if (tool == EditTool.NPC)
-                    renderer.DrawSprite(view, chosenNpcCharacter ?? "", point, 1.6f, new Color(244, 192, 96, 130), 130);
+                    renderer.DrawSprite(view, chosenNpcCharacter ?? "", point, 1.6f, new Color(244, 192, 96, 130), 130, chosenNpcLook);
                 if (tool == EditTool.Chest)
                     renderer.DrawSprite(view, ChestData.DefaultAsset, point, ChestHeight, new Color(190, 140, 70, 130), 130);
                 if (tool == EditTool.Monster)
-                    renderer.DrawSprite(view, chosenMonsterCharacter ?? "", point, 1.6f, new Color(222, 75, 86, 130), 130);
+                    renderer.DrawSprite(view, chosenMonsterCharacter ?? "", point, 1.6f, new Color(222, 75, 86, 130), 130, chosenMonsterLook);
                 if (tool == EditTool.Ground && groundMode == GroundMode.Biomes)
                     renderer.DrawBrush(document.Map, ground, CurrentBiomeSettings.Radius, Accent, false);
                 if (tool == EditTool.Ground && groundMode == GroundMode.Paint)
@@ -443,7 +448,7 @@ sealed partial class EditorApp : IDisposable
         if (tool is EditTool.Player or EditTool.Monster)
         {
             bool monster = tool == EditTool.Monster;
-            string? character = monster ? chosenMonsterCharacter : chosenCharacter ?? PlayerStart.DefaultAsset;
+            string? character = monster ? (Selection as MonsterData)?.Asset ?? chosenMonsterCharacter : chosenCharacter ?? PlayerStart.DefaultAsset;
             if (Button(monster ? "Red placeholder" : "Blue placeholder", 16, 142, 218, string.IsNullOrEmpty(character), play == null))
                 ChangeActorCharacter(monster ? null : "", tool);
             Label(monster ? "Click the map to place a monster." : "Click the map to set the spawn.", 16, 187, 13, Muted);
@@ -647,7 +652,12 @@ sealed partial class EditorApp : IDisposable
             {
                 if (Button("Name", x, 423, 66)) BeginTextEdit("Monster name", monster.Name, 80, false, value =>
                 { if (string.IsNullOrWhiteSpace(value)) return; document.Checkpoint(); monster.Name = value.Trim(); });
-                if (Button("Sprite", x + 74, 423, 66)) { chosenMonsterCharacter = monster.Asset == "" ? null : monster.Asset; SwitchTool(EditTool.Monster); }
+                if (Button("Sprite", x + 74, 423, 66))
+                {
+                    chosenMonsterCharacter = monster.Asset == "" ? null : monster.Asset;
+                    chosenMonsterLook = monster.Look;
+                    SwitchTool(EditTool.Monster);
+                }
                 if (Button("Stats", x + 148, 423, 70, true)) monsterSettingsId = monster.Id;
             }
             else if (selected.Asset == ChestData.DefaultAsset && Button("Enable chest contents", x, 423, 218))
@@ -687,14 +697,23 @@ sealed partial class EditorApp : IDisposable
     }
     void ChangeCharacter(string? id)
     {
-        document.Checkpoint(); chosenCharacter = id; document.Map.Player.Asset = id;
+        document.Checkpoint();
+        if (document.Map.Player.Sprite != id) document.Map.Player.Look = null;
+        chosenCharacter = id; document.Map.Player.Asset = id;
     }
     void ChangeActorCharacter(string? id, EditTool actorTool)
     {
         if (actorTool == EditTool.Monster)
         {
+            if (chosenMonsterCharacter != id) chosenMonsterLook = null;
             chosenMonsterCharacter = id;
-            if (Selection is MonsterData monster) { document.Checkpoint(); monster.Asset = id ?? ""; }
+            if (Selection is MonsterData monster)
+            {
+                document.Checkpoint();
+                if (monster.Asset != id) monster.Look = null;
+                monster.Asset = id ?? "";
+                chosenMonsterLook = monster.Look;
+            }
             return;
         }
         if (actorTool == EditTool.Player) { ChangeCharacter(id); return; }
@@ -703,8 +722,9 @@ sealed partial class EditorApp : IDisposable
             if (actor.Asset == (id ?? "")) return;
             document.Checkpoint();
             actor.Asset = id ?? "";
+            actor.Look = null;
         }
-        else chosenNpcCharacter = id;
+        else if (chosenNpcCharacter != id) { chosenNpcCharacter = id; chosenNpcLook = null; }
     }
     void Stepper(string label, float value, int x, int y, Action<float> change, float step)
     {

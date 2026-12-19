@@ -183,7 +183,8 @@ sealed partial class EditorApp
             if (fragmentOptions.Actors)
                 foreach (var actor in fragment.Actors.Entities)
                     renderer.DrawSprite(view, actor.Asset, Point(actor.X, actor.Z), actor.Height,
-                        actor is NpcData ? new(244, 192, 96, 255) : actor is ChestData ? new(190, 140, 70, 255) : actor is MonsterData ? new(222, 75, 86, 255) : color, 105);
+                        actor is NpcData ? new(244, 192, 96, 255) : actor is ChestData ? new(190, 140, 70, 255) : actor is MonsterData ? new(222, 75, 86, 255) : color,
+                        105, (actor as ICharacter)?.Look);
             if (fragmentOptions.Roads)
                 foreach (var road in fragment.Roads)
                 {

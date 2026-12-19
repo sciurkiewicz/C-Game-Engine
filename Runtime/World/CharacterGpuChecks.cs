@@ -6,12 +6,20 @@ sealed partial class WorldRenderer
 {
     public void RunCharacterGpuChecks()
     {
-        const int size = 400, height = 560;
+        const int size = 360, height = 640;
         var map = MapData.CreateEmpty(16, 16);
         if (!assets.Sprites.TryGetValue(map.Player.Sprite, out var sprite) || sprite.Rig == null)
             throw new InvalidDataException("Missing Courier rig: " + string.Join(", ", assets.Warnings));
-        CharacterMotion[] poses = [default, new(.7f, 1, 0, .5f, false), new(3.9f, 1, 1, 0, false), new(.15f, 1, 1, 0, true)];
-        CheckCharacterLayers(map, sprite, poses);
+        CharacterMotion[] poses = [default, new(.7f, 1, 0, .5f, false), new(3.9f, 1, 1, 0, false),
+            new(.15f, 1, 1, 0, true), new(1.57f, 1, 1, 0, false, CharacterView.Back),
+            new(4.71f, 1, 1, 0, false, CharacterView.Back), new(3.9f, 1, 1, 0, true, CharacterView.RearQuarter),
+            new(.15f, 1, 1, 0, false, CharacterView.RearQuarter),
+            new(0, 0, 0, 0, false, CharacterView.Front), new(.9f, 1, 1, 0, true, CharacterView.Front)];
+        CharacterLook?[] looks = [null, new("Blond.png", "Leather.png"), new(Helmet: "Leather.png"),
+            new("Blond.png", "Leather.png", "Leather.png"), null, new("Blond.png", "Leather.png", "Leather.png"),
+            null, new("Blond.png", "Leather.png", "Leather.png"),
+            null, new("Blond.png", "Leather.png", "Leather.png")];
+        CheckCharacterLayers(map, sprite, poses, looks);
         var view = new Camera3D
         {
             Position = new(0, 0, 5), Target = Vector3.Zero, Up = Vector3.UnitY,
@@ -30,8 +38,8 @@ sealed partial class WorldRenderer
             BeginShaderMode(assets.SpriteShader);
             for (int i = 0; i < poses.Length; i++)
             {
-                var feet = new Vector3((i - (poses.Length - 1) * .5f) * size / 250, -1, 0);
-                DrawSpriteGeometry(view, sprite.Id, feet, 2, Color.Magenta, motion: poses[i]);
+                var feet = new Vector3((i - (poses.Length - 1) * .5f) * size / 250, -1.16f, 0);
+                DrawSpriteGeometry(view, sprite.Id, feet, 2, Color.Magenta, motion: poses[i], look: looks[i]);
             }
             EndShaderMode();
             EndMode3D();
@@ -57,7 +65,7 @@ sealed partial class WorldRenderer
         finally { UnloadRenderTexture(target); }
     }
 
-    unsafe void CheckCharacterLayers(MapData map, SpriteAsset sprite, CharacterMotion[] poses)
+    unsafe void CheckCharacterLayers(MapData map, SpriteAsset sprite, CharacterMotion[] poses, CharacterLook?[] looks)
     {
         const int size = 768;
         var target = SceneRenderTarget.Create(size, size);
@@ -85,7 +93,7 @@ sealed partial class WorldRenderer
                     if (reference) Rlgl.DisableDepthTest();
                     else Foreground();
                     for (int i = 0; i < poses.Length; i++)
-                        DrawSpriteGeometry(view, sprite.Id, Position(i), map.Player.Height, Color.Magenta, motion: poses[i]);
+                        DrawSpriteGeometry(view, sprite.Id, Position(i), map.Player.Height, Color.Magenta, motion: poses[i], look: looks[i]);
                     if (reference) Foreground();
                     else DrawSpriteGeometry(view, "", Position(0) - towardCamera, 2, Color.White);
                     EndShaderMode();

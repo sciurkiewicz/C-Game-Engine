@@ -17,6 +17,19 @@ sealed record SpriteAsset(string Id, Texture2D Texture, int PixelWidth = 0, int 
 sealed class WorldAssets : IDisposable
 {
     public Dictionary<string, SpriteAsset> Sprites { get; } = [];
+    public Dictionary<string, Texture2D> CharacterParts { get; } = [];
+    (int Width, int Height) CharacterPartSize(string name)
+    {
+        if (!CharacterParts.TryGetValue(name, out var texture))
+        {
+            texture = LoadTexture(Path.Combine(ProjectPaths.AssetRoot, "characters", "parts", name));
+            if (!IsTextureValid(texture)) throw new InvalidDataException("Cannot load character part: " + name);
+            GenTextureMipmaps(ref texture);
+            SetTextureFilter(texture, TextureFilter.Trilinear);
+            CharacterParts.Add(name, texture);
+        }
+        return (texture.Width, texture.Height);
+    }
     public Dictionary<string, Texture2D> Terrain { get; } = [];
     public List<string> Warnings { get; } = [];
     public Shader SpriteShader { get; }
@@ -69,13 +82,15 @@ sealed class WorldAssets : IDisposable
             }
             foreach (var path in paths)
             {
+                if (directory == "characters" && Path.GetRelativePath(root, path).StartsWith(
+                    "parts" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
                 var img = LoadImage(path);
                 if (img.Width <= 0 || img.Height <= 0) { Warnings.Add(Path.GetFileName(path)); continue; }
                 var rigPath = Path.ChangeExtension(path, ".rig.json");
                 CharacterRig? rig = null;
                 if (directory == "characters" && File.Exists(rigPath))
                 {
-                    try { rig = CharacterRig.Load(rigPath, img.Width, img.Height); }
+                    try { rig = CharacterRig.Load(rigPath, img.Width, img.Height, CharacterPartSize); }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
                     {
                         UnloadImage(img);
@@ -123,6 +138,7 @@ sealed class WorldAssets : IDisposable
         UnloadShader(WallShader);
         UnloadShader(SpriteShader);
         foreach (var sprite in Sprites.Values) UnloadTexture(sprite.Texture);
+        foreach (var part in CharacterParts.Values) UnloadTexture(part);
         foreach (var texture in Terrain.Values) UnloadTexture(texture);
     }
 }
@@ -180,7 +196,8 @@ sealed partial class WorldRenderer(WorldAssets assets)
                 DrawSpriteGeometry(visuals?.BillboardCamera ?? camera, item.Asset, item.Position, item.Height, item.Fallback, alpha,
                     visuals?.Wind > 0 && WorldVisualFrame.Vegetation(item.Entity), false,
                     visuals?.Enabled == true && visuals.Settings.Outlines ? visuals.Settings.OutlineStrength : 0,
-                    visuals?.Characters?.For((object?)item.Entity ?? map.Player) ?? default);
+                    visuals?.Characters?.For((object?)item.Entity ?? map.Player) ?? default,
+                    item.Entity == null ? map.Player.Look : (item.Entity as ICharacter)?.Look);
                 if (alpha < 255) { Rlgl.DrawRenderBatchActive(); Rlgl.EnableDepthMask(); }
             }
         }
@@ -191,22 +208,22 @@ sealed partial class WorldRenderer(WorldAssets assets)
         DrawWalls(map, camera, hour, visuals, true);
         if(!waterCapture)DrawEffectObjects(map, camera, visuals?.Time ?? (float)(GetTime()%3600), playerPosition);
     }
-    public void DrawSprite(Camera3D camera, string id, Vector3 position, float height, Color fallback, byte alpha = 255)
+    public void DrawSprite(Camera3D camera, string id, Vector3 position, float height, Color fallback, byte alpha = 255, CharacterLook? look = null)
     {
         if (WorldEffectCatalog.IsEffect(id))
         { DrawEffectPreview(camera,id,position,height,(float)(GetTime()%3600),alpha); return; }
         BeginShaderMode(assets.SpriteShader);
-        try { DrawSpriteGeometry(camera, id, position, height, fallback, alpha); }
+        try { DrawSpriteGeometry(camera, id, position, height, fallback, alpha, look: look); }
         finally { EndShaderMode(); }
     }
-    void DrawSpriteGeometry(Camera3D camera, string id, Vector3 position, float height, Color fallback, byte alpha = 255, bool vegetation = false, bool silhouette = false, float outline = 0, CharacterMotion motion = default)
+    void DrawSpriteGeometry(Camera3D camera, string id, Vector3 position, float height, Color fallback, byte alpha = 255, bool vegetation = false, bool silhouette = false, float outline = 0, CharacterMotion motion = default, CharacterLook? look = null)
     {
         var quad = GetSpriteQuad(camera, id, position, height);
         if (assets.Sprites.TryGetValue(id, out var asset))
         {
             if (asset.Rig is { } rig)
             {
-                DrawCharacter(quad, position, asset.Texture, rig, motion, alpha, silhouette);
+                DrawCharacter(quad, position, asset.Texture, rig, motion, alpha, silhouette, look);
                 return;
             }
             Rlgl.SetTexture(asset.Texture.Id);

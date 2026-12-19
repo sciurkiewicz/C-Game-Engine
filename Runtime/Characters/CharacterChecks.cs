@@ -99,23 +99,53 @@ static class CharacterChecks
         var map = MapData.CreateEmpty(32, 32);
         var sheet = Path.Combine(ProjectPaths.AssetRoot, map.Player.Sprite);
         var path = Path.ChangeExtension(sheet, ".rig.json");
-        var rig = CharacterRig.Load(path, 1536, 1024);
+        (int Width, int Height) Size(string file)
+        {
+            var image = Raylib_cs.Raylib.LoadImage(file);
+            try { return (image.Width, image.Height); }
+            finally { Raylib_cs.Raylib.UnloadImage(image); }
+        }
+        (int, int) PartSize(string file) => Size(Path.Combine(ProjectPaths.AssetRoot, "characters", "parts", file));
+        var size = Size(sheet);
+        var rig = CharacterRig.Load(path, size.Width, size.Height, PartSize);
+        Check(size == (768, 432) && rig.HasBack && rig.HasFront &&
+            CharacterRig.FrontLayers.ToArray().Distinct().Count() == CharacterRig.Count &&
+            CharacterRig.BackLayers.ToArray().Distinct().Count() == CharacterRig.Count,
+            "compact character sheet with front and rear views");
         Check(File.Exists(sheet) && CharacterRig.Layers.ToArray().Distinct().Count() == CharacterRig.Count, "complete character sheet");
         Check(rig.Bones[(int)Joint.Head].Parent == Joint.Neck && rig.Bones[(int)Joint.Neck].Parent == Joint.Torso,
             "neck connects head and torso");
-        ExpectInvalid(() => CharacterRig.Load(path, 256, 256));
+        ExpectInvalid(() => CharacterRig.Load(path, 256, 256, PartSize));
+        ExpectInvalid(() => CharacterRig.Load(path, size.Width, size.Height, _ => (16, 16)));
         var pose = new Matrix3x2[CharacterRig.Count];
-        float Foot(Joint joint) => Vector2.Transform(rig.Bones[(int)joint].Corner(.45f, .95f), pose[(int)joint]).Y;
+        float Foot(Joint joint, CharacterMotion motion) =>
+            Vector2.Transform(rig.Bones[(int)joint].Frame(motion).Corner(.45f, .95f), pose[(int)joint]).Y;
+        Check(rig.HasRearQuarter && CharacterRig.RearQuarterLayers.ToArray().Distinct().Count() == CharacterRig.Count,
+            "diagonal rear layer order covers the skeleton");
+        foreach (var view in Enum.GetValues<CharacterView>())
         for (int i = 0; i < 60; i++)
         {
-            rig.Pose(new(i * MathF.Tau / 60, 1, 0, 0, false), pose);
-            Check(Math.Abs(Math.Max(Foot(Joint.NearFoot), Foot(Joint.FarFoot))) < .01f, "a walking foot touches ground");
+            var motion = new CharacterMotion(i * MathF.Tau / 60, 1, 0, 0, false, view);
+            rig.Pose(motion, pose);
+            Check(Math.Abs(Math.Max(Foot(Joint.NearFoot, motion), Foot(Joint.FarFoot, motion))) < .01f, "a walking foot touches ground");
+            if (motion.Back && i == 15)
+                Check(rig.Bones[(int)Joint.FarFoot].Frame(motion) == rig.Bones[(int)Joint.FarFoot].Raised &&
+                    Foot(Joint.FarFoot, motion) < Foot(Joint.NearFoot, motion), "raised sole in rear view");
+            if (view == CharacterView.Front && i == 15)
+                Check(rig.Bones[(int)Joint.FarFoot].Frame(motion) == rig.Bones[(int)Joint.FarFoot].FrontRaised &&
+                    rig.Bones[(int)Joint.NearFoot].Frame(motion) == rig.Bones[(int)Joint.NearFoot].Front &&
+                    Foot(Joint.FarFoot, motion) < Foot(Joint.NearFoot, motion), "front view has a raised toe and planted boot");
             foreach (var bone in rig.Bones)
                 if (bone.Parent is { } parent)
                     Check(Vector2.Distance(Vector2.Transform(bone.Attachment, pose[(int)parent]),
                         pose[(int)bone.Name].Translation) < .01f, "connected joint " + bone.Name);
         }
-        map.Npcs.Add(new() { Asset = map.Player.Sprite, X = 5 });
+        map.Player.Look = new("Blond.png", "Leather.png", "Leather.png");
+        map.Npcs.Add(new() { Asset = map.Player.Sprite, X = 5, Look = new(Outfit: "Leather.png") });
+        map.Monsters.Add(new() { Asset = map.Player.Sprite, X = -5, Look = new(Helmet: "Leather.png") });
+        var copy = MapData.Parse(map.Serialize());
+        Check(copy.Player.Look == map.Player.Look && copy.Npcs.Single().Look == map.Npcs.Single().Look &&
+            copy.Monsters.Single().Look == map.Monsters.Single().Look, "independent character parts survive a map roundtrip");
         var play = new PlaySession(map);
         var animator = new CharacterAnimations();
         animator.Update(play, 0, 0);
@@ -129,6 +159,34 @@ static class CharacterChecks
         animator.Update(play, .5f, .6f);
         var idle = animator.For(play.Map.Player);
         Check(idle.Left && idle.Move < .01f && idle.Phase == run.Phase, "no foot cycling while stationary");
+        play.MovePlayer(-Vector2.UnitY, true, .1f);
+        animator.Update(play, .1f, .7f);
+        Check(animator.For(play.Map.Player) is { Back: true, Run: > .8f }, "running away from camera");
+        animator.Update(play, .5f, 1.2f);
+        Check(animator.For(play.Map.Player).Back, "remember rear view when stopping");
+        play.MovePlayer(Vector2.UnitY, false, .1f);
+        animator.Update(play, .1f, 1.3f);
+        Check(animator.For(play.Map.Player).View == CharacterView.Front, "walking toward camera");
+        foreach (var projection in Enum.GetValues<ViewProjection>())
+        foreach (int side in new[] { -1, 1 })
+        {
+            play.Camera.Projection = projection;
+            play.MovePlayer(new(side, -1), true, .1f);
+            animator.Update(play, .1f, 1.4f);
+            var diagonal = animator.For(play.Map.Player);
+            Check(diagonal.View == CharacterView.RearQuarter && diagonal.Left == (side < 0), "camera-relative diagonal");
+            animator.Update(play, .5f, 1.9f);
+            Check(animator.For(play.Map.Player).View == CharacterView.RearQuarter, "retain diagonal when idle");
+            play.MovePlayer(new(side, 1), false, .1f);
+            animator.Update(play, .1f, 2);
+            Check(animator.For(play.Map.Player) is { View: CharacterView.FrontQuarter } angled &&
+                angled.Left == (side < 0), "keep three-quarter view on approaching diagonals");
+            play.MovePlayer(Vector2.UnitY, true, .1f);
+            animator.Update(play, .1f, 2.1f);
+            Check(animator.For(play.Map.Player) is { View: CharacterView.Front, Run: > .8f }, "run facing camera");
+            animator.Update(play, .5f, 2.6f);
+            Check(animator.For(play.Map.Player).View == CharacterView.Front, "stay facing camera when idle");
+        }
         map.Player.Asset = "";
         Check(MapData.Parse(map.Serialize()).Player.Sprite == "", "explicit player placeholder survives a roundtrip");
     }

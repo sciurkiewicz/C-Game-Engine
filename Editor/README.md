@@ -144,7 +144,7 @@ Teren ma siatki GPU w fragmentach **16 × 16** kafelków. Malowanie aktualizuje 
 
 ## Grafiki postaci i podłoża
 
-- `Editor/characters/` — pojedyncze PNG postaci lub [arkusze ze szkieletem 2D](characters/README.md). Wybór w narzędziach Player, NPC i Monster.
+- `Editor/characters/` — pojedyncze PNG postaci lub [arkusze ze szkieletem 2D](characters/README.md). W narzędziach Player, NPC i Monster wybierz Courier. Strzałki przy Head, Outfit i Helmet zmieniają głowę, strój i hełm. Arkusze części są w `Editor/characters/parts/`.
 - `Editor/terrain/` — kwadratowe, najlepiej powtarzalne PNG podłoża. Wybór w narzędziu Ground.
 
 Po dodaniu materiałów uruchom aplikację ponownie. Gracz bez przypisanej grafiki używa animowanej postaci **Courier**. Opcja **Blue placeholder** przywraca niebieski znacznik. Wbudowane materiały podłoża to grass, dirt, sand i stone. Woda ma własne narzędzie Water i zachowuje wybrany materiał dna.
