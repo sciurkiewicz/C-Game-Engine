@@ -108,10 +108,7 @@ static class CharacterChecks
         (int, int) PartSize(string file) => Size(Path.Combine(ProjectPaths.AssetRoot, "characters", "parts", file));
         var size = Size(sheet);
         var rig = CharacterRig.Load(path, size.Width, size.Height, PartSize);
-        Check(size == (768, 432) && rig.HasBack && rig.HasFront &&
-            CharacterRig.FrontLayers.ToArray().Distinct().Count() == CharacterRig.Count &&
-            CharacterRig.BackLayers.ToArray().Distinct().Count() == CharacterRig.Count,
-            "compact character sheet with front and rear views");
+        Check(size == (768, 432), "compact character sheet");
         Check(File.Exists(sheet) && CharacterRig.Layers.ToArray().Distinct().Count() == CharacterRig.Count, "complete character sheet");
         Check(rig.Bones[(int)Joint.Head].Parent == Joint.Neck && rig.Bones[(int)Joint.Neck].Parent == Joint.Torso,
             "neck connects head and torso");
@@ -128,13 +125,6 @@ static class CharacterChecks
             var motion = new CharacterMotion(i * MathF.Tau / 60, 1, 0, 0, false, view);
             rig.Pose(motion, pose);
             Check(Math.Abs(Math.Max(Foot(Joint.NearFoot, motion), Foot(Joint.FarFoot, motion))) < .01f, "a walking foot touches ground");
-            if (motion.Back && i == 15)
-                Check(rig.Bones[(int)Joint.FarFoot].Frame(motion) == rig.Bones[(int)Joint.FarFoot].Raised &&
-                    Foot(Joint.FarFoot, motion) < Foot(Joint.NearFoot, motion), "raised sole in rear view");
-            if (view == CharacterView.Front && i == 15)
-                Check(rig.Bones[(int)Joint.FarFoot].Frame(motion) == rig.Bones[(int)Joint.FarFoot].FrontRaised &&
-                    rig.Bones[(int)Joint.NearFoot].Frame(motion) == rig.Bones[(int)Joint.NearFoot].Front &&
-                    Foot(Joint.FarFoot, motion) < Foot(Joint.NearFoot, motion), "front view has a raised toe and planted boot");
             foreach (var bone in rig.Bones)
                 if (bone.Parent is { } parent)
                     Check(Vector2.Distance(Vector2.Transform(bone.Attachment, pose[(int)parent]),
@@ -161,12 +151,12 @@ static class CharacterChecks
         Check(idle.Left && idle.Move < .01f && idle.Phase == run.Phase, "no foot cycling while stationary");
         play.MovePlayer(-Vector2.UnitY, true, .1f);
         animator.Update(play, .1f, .7f);
-        Check(animator.For(play.Map.Player) is { Back: true, Run: > .8f }, "running away from camera");
+        Check(animator.For(play.Map.Player) is { View: CharacterView.RearQuarter, Left: true, Run: > .8f }, "running away from camera");
         animator.Update(play, .5f, 1.2f);
-        Check(animator.For(play.Map.Player).Back, "remember rear view when stopping");
+        Check(animator.For(play.Map.Player).View == CharacterView.RearQuarter, "remember rear view when stopping");
         play.MovePlayer(Vector2.UnitY, false, .1f);
         animator.Update(play, .1f, 1.3f);
-        Check(animator.For(play.Map.Player).View == CharacterView.Front, "walking toward camera");
+        Check(animator.For(play.Map.Player).View == CharacterView.FrontQuarter, "walking toward camera");
         foreach (var projection in Enum.GetValues<ViewProjection>())
         foreach (int side in new[] { -1, 1 })
         {
@@ -183,9 +173,17 @@ static class CharacterChecks
                 angled.Left == (side < 0), "keep three-quarter view on approaching diagonals");
             play.MovePlayer(Vector2.UnitY, true, .1f);
             animator.Update(play, .1f, 2.1f);
-            Check(animator.For(play.Map.Player) is { View: CharacterView.Front, Run: > .8f }, "run facing camera");
-            animator.Update(play, .5f, 2.6f);
-            Check(animator.For(play.Map.Player).View == CharacterView.Front, "stay facing camera when idle");
+            var toward = animator.For(play.Map.Player);
+            Check(toward is { View: CharacterView.FrontQuarter, Run: > .8f } && toward.Left == (side < 0),
+                "moving toward the camera keeps the last side");
+            play.MovePlayer(-Vector2.UnitY, true, .1f);
+            animator.Update(play, .1f, 2.2f);
+            var away = animator.For(play.Map.Player);
+            Check(away.View == CharacterView.RearQuarter && away.Left == (side < 0),
+                "moving away from the camera keeps the last side");
+            animator.Update(play, .5f, 2.7f);
+            var stopped = animator.For(play.Map.Player);
+            Check(stopped.View == away.View && stopped.Left == away.Left, "keep the last quarter view when idle");
         }
         map.Player.Asset = "";
         Check(MapData.Parse(map.Serialize()).Player.Sprite == "", "explicit player placeholder survives a roundtrip");

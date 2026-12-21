@@ -30,28 +30,19 @@ record RigFrame(int[] Rect, int[] Pivot, float Scale)
 
 // All alternative sheets for a layer share the same frame layout. Without Sheets
 // the layer reads the main PNG, as in single-sheet rigs.
-record RigLayer(int[] Rect, int[] Pivot, float Scale, string[]? Sheets = null, RigFrame? Back = null,
-    RigFrame? RearQuarter = null, RigFrame? Front = null)
+record RigLayer(int[] Rect, int[] Pivot, float Scale, string[]? Sheets = null, RigFrame? RearQuarter = null)
     : RigFrame(Rect, Pivot, Scale)
 {
     public string? Sheet(string? choice) =>
         Sheets == null ? null : choice != null && Sheets.Contains(choice) ? choice : Sheets[0];
 
-    public RigFrame Frame(CharacterMotion motion)
-    {
-        if (motion.View == CharacterView.RearQuarter) return RearQuarter ?? Back ?? this;
-        if (!motion.Straight) return this;
-        if (this is RigBone { Name: Joint.NearFoot or Joint.FarFoot } foot &&
-            motion.Lift(foot.Name == Joint.NearFoot) > .5f &&
-            (motion.Back ? foot.Raised : foot.FrontRaised) is { } raised) return raised;
-        return (motion.Back ? Back : Front) ?? this;
-    }
+    public RigFrame Frame(CharacterMotion motion) =>
+        motion.View == CharacterView.RearQuarter ? RearQuarter ?? this : this;
 }
 
 sealed record RigBone(Joint Name, Joint? Parent, int[] Rect, int[] Pivot, float[] Offset, float Scale,
-    string[]? Sheets = null, RigFrame? Back = null, RigFrame? Raised = null, RigFrame? RearQuarter = null,
-    RigFrame? Front = null, RigFrame? FrontRaised = null)
-    : RigLayer(Rect, Pivot, Scale, Sheets, Back, RearQuarter, Front)
+    string[]? Sheets = null, RigFrame? RearQuarter = null)
+    : RigLayer(Rect, Pivot, Scale, Sheets, RearQuarter)
 {
     public Vector2 Attachment => new(Offset[0], Offset[1]);
 }
@@ -67,24 +58,6 @@ sealed record CharacterRig(int Width, int Height, RigBone[] Bones, RigLayer? Hel
         Joint.Torso, Joint.Neck, Joint.NearArm, Joint.NearForearm, Joint.NearHand, Joint.Head
     ];
 
-    public static ReadOnlySpan<Joint> FrontLayers =>
-    [
-        Joint.FarThigh, Joint.FarShin, Joint.FarFoot,
-        Joint.NearThigh, Joint.NearShin, Joint.NearFoot,
-        Joint.Torso, Joint.Neck,
-        Joint.FarArm, Joint.FarForearm, Joint.FarHand,
-        Joint.NearArm, Joint.NearForearm, Joint.NearHand, Joint.Head
-    ];
-
-    public static ReadOnlySpan<Joint> BackLayers =>
-    [
-        Joint.FarThigh, Joint.FarShin, Joint.FarFoot,
-        Joint.NearThigh, Joint.NearShin, Joint.NearFoot,
-        Joint.Neck, Joint.Torso,
-        Joint.FarArm, Joint.FarForearm, Joint.FarHand,
-        Joint.NearArm, Joint.NearForearm, Joint.NearHand, Joint.Head
-    ];
-
     // The right shoulder is now nearest the viewer, so the two sides trade depth.
     public static ReadOnlySpan<Joint> RearQuarterLayers =>
     [
@@ -94,8 +67,6 @@ sealed record CharacterRig(int Width, int Height, RigBone[] Bones, RigLayer? Hel
         Joint.Neck, Joint.Torso, Joint.FarArm, Joint.FarForearm, Joint.FarHand, Joint.Head
     ];
 
-    public bool HasBack => Bones[(int)Joint.Head].Back != null;
-    public bool HasFront => Bones[(int)Joint.Head].Front != null;
     public bool HasRearQuarter => Bones[(int)Joint.Head].RearQuarter != null;
     public string[]? Heads => Bones[(int)Joint.Head].Sheets;
     public string[]? Outfits => Bones[(int)Joint.Torso].Sheets;
@@ -110,9 +81,7 @@ sealed record CharacterRig(int Width, int Height, RigBone[] Bones, RigLayer? Hel
         {
             void CheckSize(int width, int height)
             {
-                if (!layer.Fits(width, height) || layer.Back?.Fits(width, height) == false ||
-                    layer.RearQuarter?.Fits(width, height) == false || layer.Front?.Fits(width, height) == false ||
-                    layer is RigBone foot && (foot.Raised?.Fits(width, height) == false || foot.FrontRaised?.Fits(width, height) == false))
+                if (!layer.Fits(width, height) || layer.RearQuarter?.Fits(width, height) == false)
                     throw new InvalidDataException($"Invalid frame for {name}.");
             }
             if (layer.Sheets == null) { CheckSize(sheetWidth, sheetHeight); return; }
@@ -137,8 +106,7 @@ sealed record CharacterRig(int Width, int Height, RigBone[] Bones, RigLayer? Hel
             if (bone == null || !Enum.IsDefined(bone.Name) || ordered[(int)bone.Name] != null ||
                 (bone.Name == Joint.Torso ? bone.Parent != null :
                     bone.Parent is not { } parent || !Enum.IsDefined(parent) || parent >= bone.Name) ||
-                bone.Offset is not [_, _] || !bone.Offset.All(float.IsFinite) ||
-                (bone.Raised != null || bone.FrontRaised != null) && bone.Name is not (Joint.NearFoot or Joint.FarFoot))
+                bone.Offset is not [_, _] || !bone.Offset.All(float.IsFinite))
                 throw new InvalidDataException($"Invalid rig bone: {bone?.Name}.");
             ValidateLayer(bone, bone.Name.ToString());
             ordered[(int)bone.Name] = bone;
@@ -151,7 +119,7 @@ sealed record CharacterRig(int Width, int Height, RigBone[] Bones, RigLayer? Hel
     public void Pose(CharacterMotion motion, Span<Matrix3x2> transforms)
     {
         Span<float> degrees = stackalloc float[Count];
-        float lean = motion.Straight ? 3 * MathF.Cos(motion.Phase) * motion.Move : motion.Move * (4 + 8 * motion.Run);
+        float lean = motion.Move * (4 + 8 * motion.Run);
         if (motion.View == CharacterView.RearQuarter) lean *= .78f;
         degrees[(int)Joint.Torso] = lean + motion.Breath * 1.3f;
         degrees[(int)Joint.Neck] = -lean * .2f + motion.Breath * .5f;
@@ -164,37 +132,14 @@ sealed record CharacterRig(int Width, int Height, RigBone[] Bones, RigLayer? Hel
             var bone = Bones[i];
             var local = Matrix3x2.CreateRotation(degrees[i] * (MathF.PI / 180));
             local.Translation = bone.Attachment;
-            if (motion.Straight && bone.Parent is { } joint) local.M32 *= ProjectedLength(joint, motion);
             if (bone.Name == Joint.Head) local.M32 += motion.Breath * Height * .006f;
             transforms[i] = bone.Parent is { } parent ? local * transforms[(int)parent] : local;
         }
-        // Project each segment only after placing the joints. A bent knee moves
-        // the ankle closer to the hip without flattening the boot or its sole.
-        if (motion.Straight)
-            for (int i = 0; i < Count; i++)
-            {
-                float length = ProjectedLength((Joint)i, motion);
-                transforms[i].M21 *= length;
-                transforms[i].M22 *= length;
-            }
         // Keep the supporting foot planted. Only a run has a short flight phase.
         float ground = Math.Max(Sole(Joint.NearFoot, motion, transforms), Sole(Joint.FarFoot, motion, transforms));
         float flight = Math.Max(0, MathF.Abs(MathF.Cos(motion.Phase)) - .72f) / .28f;
         ground += flight * motion.Run * motion.Move * Height * .078f;
         for (int i = 0; i < Count; i++) transforms[i].M32 -= ground;
-    }
-
-    static float ProjectedLength(Joint joint, CharacterMotion motion)
-    {
-        bool near = joint is Joint.NearThigh or Joint.NearShin or Joint.NearArm or Joint.NearForearm;
-        return joint switch
-        {
-            Joint.NearThigh or Joint.FarThigh => 1 - motion.Lift(near) * (.15f + .16f * motion.Run),
-            Joint.NearShin or Joint.FarShin => 1 - motion.Lift(near) * (.27f + .27f * motion.Run),
-            Joint.NearArm or Joint.FarArm => 1 - motion.Lift(!near) * (.10f + .12f * motion.Run),
-            Joint.NearForearm or Joint.FarForearm => 1 - motion.Lift(!near) * (.18f + .20f * motion.Run),
-            _ => 1
-        };
     }
 
     float Sole(Joint foot, CharacterMotion motion, ReadOnlySpan<Matrix3x2> transforms)
@@ -212,19 +157,6 @@ sealed record CharacterRig(int Width, int Height, RigBone[] Bones, RigLayer? Hel
         float torso = angle[(int)Joint.Torso];
         int arm = (int)(near ? Joint.NearArm : Joint.FarArm);
         int thigh = (int)(near ? Joint.NearThigh : Joint.FarThigh);
-
-        if (motion.Straight)
-        {
-            angle[arm] = side * (8 + 5 * motion.Move + swing * (8 + 7 * run));
-            angle[arm + 1] = -side * (6 + swing * (15 + 15 * run));
-            if (!motion.Back)
-                angle[arm + 1] -= side * motion.Lift(!near) * (15 + 27 * run);
-            angle[arm + 2] = side * swing * 6;
-            angle[thigh] = side * (3 - 10 * lift) - torso;
-            angle[thigh + 1] = side * lift * (11 + 8 * run);
-            angle[thigh + 2] = -side * 4;
-            return;
-        }
 
         bool diagonal = motion.View == CharacterView.RearQuarter;
         if (diagonal) swing *= .78f;

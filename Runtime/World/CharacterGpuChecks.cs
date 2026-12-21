@@ -11,14 +11,10 @@ sealed partial class WorldRenderer
         if (!assets.Sprites.TryGetValue(map.Player.Sprite, out var sprite) || sprite.Rig == null)
             throw new InvalidDataException("Missing Courier rig: " + string.Join(", ", assets.Warnings));
         CharacterMotion[] poses = [default, new(.7f, 1, 0, .5f, false), new(3.9f, 1, 1, 0, false),
-            new(.15f, 1, 1, 0, true), new(1.57f, 1, 1, 0, false, CharacterView.Back),
-            new(4.71f, 1, 1, 0, false, CharacterView.Back), new(3.9f, 1, 1, 0, true, CharacterView.RearQuarter),
-            new(.15f, 1, 1, 0, false, CharacterView.RearQuarter),
-            new(0, 0, 0, 0, false, CharacterView.Front), new(.9f, 1, 1, 0, true, CharacterView.Front)];
+            new(.15f, 1, 1, 0, true), new(3.9f, 1, 1, 0, true, CharacterView.RearQuarter),
+            new(.15f, 1, 1, 0, false, CharacterView.RearQuarter)];
         CharacterLook?[] looks = [null, new("Blond.png", "Leather.png"), new(Helmet: "Leather.png"),
-            new("Blond.png", "Leather.png", "Leather.png"), null, new("Blond.png", "Leather.png", "Leather.png"),
-            null, new("Blond.png", "Leather.png", "Leather.png"),
-            null, new("Blond.png", "Leather.png", "Leather.png")];
+            new("Blond.png", "Leather.png", "Leather.png"), null, new("Blond.png", "Leather.png", "Leather.png")];
         CheckCharacterLayers(map, sprite, poses, looks);
         var view = new Camera3D
         {
